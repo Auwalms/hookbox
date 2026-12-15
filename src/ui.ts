@@ -1034,7 +1034,7 @@ ${EVENT_EXPORT_JS}
     $('copyCliBtn').onclick = () => {
       if (!state.endpoint) return;
       const tokenEnv = state.authRequired ? 'HOOKBOX_TOKEN=YOUR_ADMIN_TOKEN ' : '';
-      const cmd = \`\${tokenEnv}npm run relay -- --url \${location.origin} --slug \${state.endpoint.id} --target http://localhost:3000 --tunnel\`;
+      const cmd = \`\${tokenEnv}npx hookbox-cli relay --url \${location.origin} --slug \${state.endpoint.id} --target http://localhost:3000 --tunnel\`;
       navigator.clipboard.writeText(cmd);
       toast('CLI relay command copied');
     };
@@ -1073,7 +1073,7 @@ ${EVENT_EXPORT_JS}
       if (!state.selectedEventId) return;
       const tokenEnv = state.authRequired ? 'HOOKBOX_TOKEN=YOUR_ADMIN_TOKEN ' : '';
       const target = state.relayStatus.relays[0]?.target || 'http://localhost:3000';
-      const cmd = tokenEnv + 'npm run relay -- replay ' + state.selectedEventId + ' --url ' + location.origin + ' --target ' + target;
+      const cmd = tokenEnv + 'npx hookbox-cli replay ' + state.selectedEventId + ' --url ' + location.origin + ' --target ' + target;
       navigator.clipboard.writeText(cmd);
       toast('Replay command copied');
     };

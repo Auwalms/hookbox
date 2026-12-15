@@ -114,15 +114,17 @@ Requires **Node 22.19 or newer**, the minimum for Wrangler 4.
 
 ## Localhost CLI Relay & Browser Tunnel
 
-Forward incoming webhooks and UI-triggered replays to a local server:
+Forward incoming webhooks and UI-triggered replays to a local server. The relay is published on npm as [`hookbox-cli`](https://www.npmjs.com/package/hookbox-cli), so you don't need a clone of this repo to run it, only Node.js 22.19 or later:
 
 ```bash
-HOOKBOX_TOKEN=YOUR_ADMIN_TOKEN npm run relay -- \
+HOOKBOX_TOKEN=YOUR_ADMIN_TOKEN npx hookbox-cli relay \
   --url https://hookbox.<your-subdomain>.workers.dev \
   --slug stripe-test \
   --target http://localhost:3000 \
   --tunnel
 ```
+
+The dashboard's **Copy CLI Relay Cmd** button fills this in. To skip `npx`, install it with `npm install -g hookbox-cli` and run `hookbox relay ...`. In a clone of this repo, `npm run relay -- ...` runs the same relay from source. Keep the `--` there, or npm keeps the flags for itself.
 
 The token is sent as an `Authorization` header, never in the URL. Pass it through `HOOKBOX_TOKEN` rather than `--token`, because command-line flags are visible to other users through `ps`.
 
@@ -151,7 +153,7 @@ Each event in the dashboard has two copy buttons:
 - **Copy replay command** copies a command like the one below. It fetches the stored event and sends its exact bytes and headers to your local server, prints the response, and exits. It exits 0 on a 2xx or 3xx response and 1 otherwise, so you can use it in scripts. Add `--no-append-path` to send to `--target` without the event's subpath. These replays don't appear in the dashboard's Replays tab.
 
   ```bash
-  HOOKBOX_TOKEN=YOUR_ADMIN_TOKEN npm run relay -- replay <event-id> \
+  HOOKBOX_TOKEN=YOUR_ADMIN_TOKEN npx hookbox-cli replay <event-id> \
     --url https://hookbox.<your-subdomain>.workers.dev --target http://localhost:3000
   ```
 
@@ -200,10 +202,11 @@ The tests run inside workerd, the real Workers runtime, through `@cloudflare/vit
 - `test/integration/curl.test.ts`: the "Copy as cURL" route: target, subpath and query, signature headers, the truncation warning, and refusing bad targets.
 - `test/integration/hub.test.ts`: live dashboard push, single-relay forwarding and failover, forward results, relay replay round trips, and the keep-alive auto-response.
 
-The CLI relay's tests run on Node in a separate vitest project. Its logic lives in `cli/lib.ts`, and `cli/relay.ts` only connects that logic to the process, the WebSocket and `cloudflared`.
+The CLI relay's tests run on Node in a separate vitest project. Its logic lives in `cli/lib.ts`. `cli/commands.ts` connects that logic to the process, the WebSocket and `cloudflared`. Two thin entry points share it: `cli/relay.ts` for `npm run relay` in a clone, and `cli/hookbox.ts` for the `hookbox-cli` npm package. `npm run build:cli` bundles the package into `dist-cli/` as a single file with no dependencies.
 
 - `test/cli/lib.test.ts`: argument parsing, allowed replay origins (including LAN targets, other ports, non-http schemes and redirects), the startup token and slug check, and auto-forward and replay sent to a real local HTTP server.
 - `test/cli/relay-process.test.ts`: runs the real CLI as a child process and checks its exit codes and messages for `--help`, bad arguments, a wrong token and an unknown slug, plus `replay <event-id>` end to end.
+- `test/cli/package.test.ts`: builds the npm package, packs it with `npm pack`, installs the tarball into an empty project and runs the installed `hookbox` command: its file list, version, help, exit codes, a wrong token, and `replay` end to end.
 - `test/cli/export.test.ts`: runs the exact export code the dashboard inlines (`src/export.ts`) and checks the order, exact bytes, full text and JSON, binary and truncated bodies, and that sender IPs are left out.
 - `test/cli/signatures.test.ts`: runs the exact signature-check code the dashboard inlines (`src/signatures.ts`) against signatures computed independently with `node:crypto`, for every provider, with right and wrong secrets and changed bodies.
 - `test/cli/curl.test.ts`: runs the generated curl commands through `sh` and `curl` against a local server and checks it receives the exact bytes, including quotes, `$`, backticks, non-ASCII text, CRLF and binary bodies.
@@ -223,7 +226,9 @@ git tag -a vx.y.z -m "vx.y.z"
 git push origin vx.y.z
 ```
 
-`.github/workflows/release.yml` checks that the tag matches `package.json`, runs the same checks as CI, and publishes a GitHub release with that version's CHANGELOG section as its notes. A test fails if `package.json`'s version has no CHANGELOG section, so the two can't drift apart.
+`.github/workflows/release.yml` checks that the tag matches `package.json`, runs the same checks as CI, and publishes a GitHub release with that version's CHANGELOG section as its notes. It then builds `hookbox-cli` and publishes it to npm with provenance, through npm trusted publishing, so no npm token is stored in GitHub. If npm already has that version, it skips the publish. A test fails if `package.json`'s version has no CHANGELOG section, so the two can't drift apart.
+
+The package's version always equals the root `package.json`'s, because `scripts/build-cli.ts` generates its manifest. The repo itself is `"private": true`, so `npm publish` at the root fails instead of publishing the Worker app.
 
 ## Security
 

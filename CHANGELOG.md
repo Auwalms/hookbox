@@ -6,6 +6,18 @@ When you update a self-hosted instance, read every entry since your version. Mig
 
 ## Unreleased
 
+## [0.3.0] - 2026-12-15
+
+No migrations. Update with the README's **Updating** steps.
+
+### Features
+
+- **The relay is on npm** as [`hookbox-cli`](https://www.npmjs.com/package/hookbox-cli): `npx hookbox-cli relay ...` and `npx hookbox-cli replay <event-id> ...` work without a clone of this repo. It is a single file with no dependencies and needs Node.js 22.19 or later. The dashboard's **Copy CLI Relay Cmd** and **Copy replay command** buttons now copy the `npx` form. `npm run relay -- ...` still works in a clone.
+
+### Other
+
+- Releases also publish `hookbox-cli` to npm, with provenance.
+
 ## [0.2.1] - 2026-12-15
 
 No migrations and no behaviour changes. Update with the README's **Updating** steps.
@@ -46,6 +58,7 @@ First release.
 - `npm run cpu-check` measures CPU time per payload size on your deployment and suggests a `MAX_BODY_BYTES`.
 - Self-hosting guide, MIT license, integration tests in workerd, CLI tests and CI on Node 22 and 24.
 
+[0.3.0]: https://github.com/Auwalms/hookbox/releases/tag/v0.3.0
 [0.2.1]: https://github.com/Auwalms/hookbox/releases/tag/v0.2.1
 [0.2.0]: https://github.com/Auwalms/hookbox/releases/tag/v0.2.0
 [0.1.0]: https://github.com/Auwalms/hookbox/releases/tag/v0.1.0

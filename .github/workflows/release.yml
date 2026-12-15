@@ -54,3 +54,43 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file release-notes.md --verify-tag
+
+  npm:
+    name: Publish hookbox-cli to npm
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write # npm trusted publishing (no npm token stored here) and provenance
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          registry-url: https://registry.npmjs.org
+
+      - run: npm ci
+
+      # Trusted publishing needs npm 11.5.1 or later.
+      - run: npm install -g npm@^11.5.1
+
+      - run: npm run build:cli
+
+      # The first version of a package is published by hand (trusted
+      # publishing can only be set up for a package that exists), and a
+      # re-run must not fail on a version npm already has.
+      - name: Skip if this version is already on npm
+        id: check
+        run: |
+          version="$(node -p "require('./dist-cli/package.json').version")"
+          if npm view "hookbox-cli@$version" version > /dev/null 2>&1; then
+            echo "hookbox-cli@$version is already on npm; skipping."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish
+        if: steps.check.outputs.skip != 'true'
+        run: npm publish ./dist-cli --access public --provenance

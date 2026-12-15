@@ -22,11 +22,34 @@ export class CliUsageError extends Error {
   }
 }
 
-export const HELP_TEXT = `
+/** How the user ran the CLI, so help and errors show commands they can paste. */
+export interface Invocation {
+  /** Runs the relay: `npm run relay --` in a clone, `hookbox relay` from npm. */
+  relay: string;
+  /** Runs a one-off replay. */
+  replay: string;
+  /** Through `npm run`, which swallows flags without `--`. */
+  viaNpmRun: boolean;
+}
+
+export const REPO_INVOCATION: Invocation = {
+  relay: 'npm run relay --',
+  replay: 'npm run relay -- replay',
+  viaNpmRun: true,
+};
+
+export const PACKAGE_INVOCATION: Invocation = {
+  relay: 'hookbox relay',
+  replay: 'hookbox replay',
+  viaNpmRun: false,
+};
+
+export function helpText(inv: Invocation): string {
+  return `
 Hookbox Localhost CLI Relay & Browser Tunnel
 
 Usage:
-  npm run relay -- --url <hookbox-url> --slug <endpoint-slug> [options]
+  ${inv.relay} --url <hookbox-url> --slug <endpoint-slug> [options]
 
 Options:
   --url <url>          Hookbox Worker base URL (default: HOOKBOX_URL or http://127.0.0.1:8787)
@@ -42,12 +65,15 @@ Options:
   -h, --help           Show this help message
 
 Replay one stored event to your local server, then exit:
-  npm run relay -- replay <event-id> --url <hookbox-url> [--target <url>] [--no-append-path]
+  ${inv.replay} <event-id> --url <hookbox-url> [--target <url>] [--no-append-path]
 
   Sends the exact stored bytes and headers, like a dashboard replay. Copy the
   command from the event's "Copy replay command" button. Exits 0 on a 2xx/3xx
   response, 1 otherwise. The result is printed here, not recorded in Hookbox.
 `;
+}
+
+export const HELP_TEXT = helpText(REPO_INVOCATION);
 
 /**
  * The origin of an http(s) URL, else null. Other schemes are rejected:
@@ -67,7 +93,8 @@ export function toOrigin(raw: string): string | null {
 /** Returns 'help' for -h/--help; throws CliUsageError on invalid input. */
 export function parseArgs(
   argv: string[],
-  env: Record<string, string | undefined> = {}
+  env: Record<string, string | undefined> = {},
+  inv: Invocation = REPO_INVOCATION
 ): CliConfig | 'help' {
   const args = new Map<string, string | boolean>();
   for (let i = 0; i < argv.length; i++) {
@@ -109,7 +136,7 @@ export function parseArgs(
   if (!slug) {
     // Values with no flags at all means npm swallowed the flags: the user ran
     // `npm run relay --slug x` without the `--` separator.
-    const flagsSwallowed = argv.length > 0 && !argv.some((a) => a.startsWith('-'));
+    const flagsSwallowed = inv.viaNpmRun && argv.length > 0 && !argv.some((a) => a.startsWith('-'));
     throw new CliUsageError(
       '--slug is required (or set HOOKBOX_SLUG).' +
         (flagsSwallowed
@@ -136,7 +163,8 @@ export interface ReplayConfig {
 /** Parses `replay <event-id> ...` (argv without the leading "replay"). */
 export function parseReplayArgs(
   argv: string[],
-  env: Record<string, string | undefined> = {}
+  env: Record<string, string | undefined> = {},
+  inv: Invocation = REPO_INVOCATION
 ): ReplayConfig | 'help' {
   let eventId = '';
   const flags = new Map<string, string | true>();
@@ -168,7 +196,7 @@ export function parseReplayArgs(
 
   if (!eventId) {
     throw new CliUsageError(
-      'replay needs an event ID: npm run relay -- replay <event-id> --url <hookbox-url>\n' +
+      `replay needs an event ID: ${inv.replay} <event-id> --url <hookbox-url>\n` +
         'Copy it from the event\'s "Copy replay command" button in the dashboard.'
     );
   }

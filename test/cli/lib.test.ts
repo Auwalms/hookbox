@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CliUsageError,
+  PACKAGE_INVOCATION,
   allowedReplayOrigins,
   buildRelaySocketUrl,
   checkEndpoint,
@@ -137,6 +138,8 @@ describe('parseArgs', () => {
   it('explains the `--` separator when npm swallowed the flags', () => {
     // `npm run relay --url https://h.dev --slug demo` reaches the relay as bare values.
     expect(() => parseArgs(['https://h.dev', 'demo'])).toThrow(/npm run relay -- --url/);
+    // The installed `hookbox` command isn't run through npm, so the hint would be wrong there.
+    expect(() => parseArgs(['https://h.dev', 'demo'], {}, PACKAGE_INVOCATION)).toThrow(/^--slug is required \(or set HOOKBOX_SLUG\)\.$/);
     // A genuinely missing --slug gets no npm hint.
     expect(() => parseArgs(['--url', 'https://h.dev'])).not.toThrow(/npm kept the flags/);
   });
