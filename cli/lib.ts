@@ -1,6 +1,6 @@
 // Testable core of the CLI relay. Nothing here exits the process, opens a
 // socket or spawns anything; cli/relay.ts wires these into the real world.
-import { buildTargetUrl, sanitizeForwardHeaders } from '../src/replay';
+import { buildTargetUrl, sanitizeForwardHeaders } from '../src/forwarding';
 import type { EventRecord, RelayReplayRequest } from '../src/types';
 
 export interface CliConfig {

@@ -1,8 +1,8 @@
 import { DurableObject } from 'cloudflare:workers';
 import { insertReplay, updateEndpoint } from './db';
 import { KEEPALIVE_PING, KEEPALIVE_PONG } from './types';
+import type { Env } from './env';
 import type {
-  Env,
   EventRecord,
   HubClientMessage,
   HubServerMessage,

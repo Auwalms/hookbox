@@ -12,6 +12,8 @@ A personal, permanent webhook listener, inspector, and replayer built on **Cloud
 
 ## Local Development
 
+Requires **Node 22.19 or newer**, the minimum for Wrangler 4.
+
 1. Install dependencies:
    ```bash
    npm install
@@ -80,6 +82,10 @@ The CLI relay's tests run on Node in a separate vitest project. Its logic lives 
 - `test/cli/relay-process.test.ts`: runs the real CLI as a child process and checks its exit codes and messages for `--help`, bad arguments, a wrong token and an unknown slug.
 
 Run one side with `npx vitest run --project worker` or `--project cli`.
+
+`npm run typecheck` checks the two sides separately. `tsconfig.json` covers the Worker with Workers types only, and `tsconfig.cli.json` covers the CLI with Node types only. The CLI may import only the runtime-neutral `src/types.ts` and `src/forwarding.ts`.
+
+**CI:** `.github/workflows/ci.yml` runs typecheck, tests and a `wrangler deploy --dry-run` build on Node 22 and 24, for every push to `main` and every pull request. It needs no Cloudflare account or secrets.
 
 ## Deploy to Cloudflare Workers (Permanent URL)
 

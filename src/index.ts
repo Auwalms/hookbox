@@ -17,9 +17,11 @@ import {
   updateEndpoint,
 } from './db';
 import { EndpointHub } from './hub';
-import { buildTargetUrl, executeServerReplay, sanitizeForwardHeaders } from './replay';
+import type { Env } from './env';
+import { buildTargetUrl, sanitizeForwardHeaders } from './forwarding';
+import { executeServerReplay } from './replay';
 import { renderDashboardHtml } from './ui';
-import type { Env, EventRecord, RelayReplayResponse, RelayStatusPayload, ReplayRecord } from './types';
+import type { EventRecord, RelayReplayResponse, RelayStatusPayload, ReplayRecord } from './types';
 
 const app = new Hono<{ Bindings: Env }>();
 

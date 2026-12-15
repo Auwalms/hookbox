@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { arrayBufferToBase64, base64ToUint8Array, sanitizeSlug } from '../src/db';
-import { buildTargetUrl, sanitizeForwardHeaders } from '../src/replay';
+import { buildTargetUrl, sanitizeForwardHeaders } from '../src/forwarding';
 
 describe('slug & base64 helpers', () => {
   it('sanitizes custom endpoint slugs', () => {

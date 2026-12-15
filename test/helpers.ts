@@ -1,7 +1,7 @@
 import { createExecutionContext, env, waitOnExecutionContext } from 'cloudflare:test';
 import { expect } from 'vitest';
 import worker from '../src/index';
-import type { Env } from '../src/types';
+import type { Env } from '../src/env';
 
 export const BASE = 'https://hookbox.test';
 export const TOKEN = 'test-token';
@@ -46,9 +46,9 @@ export async function listEvents(slug: string): Promise<any[]> {
   return json.events;
 }
 
-/** All Set-Cookie headers. workerd has getSetCookie(); the pinned workers-types predates it. */
+/** All Set-Cookie headers (a plain get() would join them with commas). */
 export function setCookies(res: Response): string[] {
-  return (res.headers as Headers & { getSetCookie(): string[] }).getSetCookie();
+  return res.headers.getSetCookie();
 }
 
 export function base64ToBytes(b64: string): Uint8Array {

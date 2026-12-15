@@ -1,17 +1,10 @@
+// Shared by the Worker and the Node CLI: no Workers-only types in here.
 /**
  * Keep-alive frames. Plain constant strings (not JSON) so the hub's
  * WebSocket auto-response can answer them without waking the Durable Object.
  */
 export const KEEPALIVE_PING = 'ping';
 export const KEEPALIVE_PONG = 'pong';
-
-export interface Env {
-  DB: D1Database;
-  ENDPOINT_HUB: DurableObjectNamespace;
-  ADMIN_TOKEN?: string;
-  MAX_EVENTS_PER_ENDPOINT?: string;
-  MAX_BODY_BYTES?: string;
-}
 
 export interface EndpointRecord {
   id: string;

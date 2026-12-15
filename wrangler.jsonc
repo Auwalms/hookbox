@@ -2,7 +2,9 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "hookbox",
   "main": "src/index.ts",
-  "compatibility_date": "2025-02-14",
+  // Keep at or below the workerd version bundled with the installed wrangler,
+  // so local dev and tests run the same runtime behaviour as production.
+  "compatibility_date": "2026-12-08",
   "compatibility_flags": ["nodejs_compat"],
   "vars": {
     "MAX_EVENTS_PER_ENDPOINT": "500",

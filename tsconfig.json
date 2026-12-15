@@ -1,15 +1,19 @@
 {
+  // Worker code and its tests: Workers runtime types only, no Node types,
+  // so Node-only APIs can't creep into code that runs on Cloudflare.
+  // The CLI relay is checked separately with Node types: tsconfig.cli.json.
   "compilerOptions": {
     "target": "ES2022",
     "module": "ESNext",
     "moduleResolution": "Bundler",
     "lib": ["ES2022"],
-    "types": ["@cloudflare/workers-types", "node"],
+    "types": ["@cloudflare/workers-types"],
     "strict": true,
     "skipLibCheck": true,
     "noEmit": true,
     "isolatedModules": true,
     "resolveJsonModule": true
   },
-  "include": ["src/**/*.ts", "cli/**/*.ts", "test/**/*.ts"]
+  "include": ["src/**/*.ts", "test/**/*.ts"],
+  "exclude": ["test/cli/**"]
 }
