@@ -874,8 +874,8 @@ export function renderDashboardHtml(): string {
 
     $('copyCliBtn').onclick = () => {
       if (!state.endpoint) return;
-      const tokenFlag = state.authRequired ? ' --token YOUR_ADMIN_TOKEN' : '';
-      const cmd = \`npm run relay -- --url \${location.origin} --slug \${state.endpoint.id} --target http://localhost:3000 --tunnel\${tokenFlag}\`;
+      const tokenEnv = state.authRequired ? 'HOOKBOX_TOKEN=YOUR_ADMIN_TOKEN ' : '';
+      const cmd = \`\${tokenEnv}npm run relay -- --url \${location.origin} --slug \${state.endpoint.id} --target http://localhost:3000 --tunnel\`;
       navigator.clipboard.writeText(cmd);
       toast('CLI relay command copied');
     };

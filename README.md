@@ -40,13 +40,16 @@ A personal, permanent webhook listener, inspector, and replayer built on **Cloud
 Forward incoming webhooks and UI-triggered replays to a local server:
 
 ```bash
-npm run relay -- \
+HOOKBOX_TOKEN=YOUR_ADMIN_TOKEN npm run relay -- \
   --url https://hookbox.<your-subdomain>.workers.dev \
   --slug stripe-test \
   --target http://localhost:3000 \
-  --token YOUR_ADMIN_TOKEN \
   --tunnel
 ```
+
+The token is sent as an `Authorization` header, never in the URL. Pass it through `HOOKBOX_TOKEN` rather than `--token`, because command-line flags are visible to other users through `ps`.
+
+**Replay targets are restricted.** A dashboard replay sent through the relay may only go to the `--target` origin or the tunnel URL's origin. Anything else is refused and recorded as a failed replay, so a leaked dashboard token can't turn the relay into a way into your LAN. To allow more, pass `--allow-origin http://localhost:4000,http://127.0.0.1:3000`.
 
 - `--tunnel` spawns `cloudflared tunnel --url http://localhost:3000` (install via `brew install cloudflared`), prints the `https://*.trycloudflare.com` URL, and syncs it to the Hookbox UI automatically.
 - Add `--no-forward` if you only want manual replays from the dashboard instead of automatic live forwarding.

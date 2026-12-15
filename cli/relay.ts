@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { spawn, type ChildProcess } from 'node:child_process';
 import { buildTargetUrl, sanitizeForwardHeaders } from '../src/replay';
+import { KEEPALIVE_PING } from '../src/types';
 import type { EventRecord, HubServerMessage, RelayReplayRequest } from '../src/types';
 
 interface CliConfig {
@@ -11,6 +12,16 @@ interface CliConfig {
   autoForward: boolean;
   spawnTunnel: boolean;
   tunnelUrl: string | null;
+  /** Extra origins (besides --target and the tunnel) that replays may hit. */
+  extraAllowedOrigins: string[];
+}
+
+function toOrigin(raw: string): string | null {
+  try {
+    return new URL(raw).origin;
+  } catch {
+    return null;
+  }
 }
 
 function printHelp(): void {
@@ -24,10 +35,13 @@ Options:
   --url <url>          Hookbox Worker base URL (default: HOOKBOX_URL or http://127.0.0.1:8787)
   --slug <slug>        Permanent endpoint slug (required, or HOOKBOX_SLUG)
   --target <url>       Localhost target URL (default: http://localhost:3000)
-  --token <token>      Admin token if ADMIN_TOKEN is set (or HOOKBOX_TOKEN)
+  --token <token>      Admin token if ADMIN_TOKEN is set. Prefer the HOOKBOX_TOKEN env
+                       var: command-line flags are visible to other users via \`ps\`
   --no-forward         Do not auto-forward live events; only handle UI-triggered replays
   --tunnel             Launch a Cloudflare Quick Tunnel (cloudflared) for --target and sync URL to UI
   --tunnel-url <url>   Register an existing public/tunnel URL with the UI
+  --allow-origin <o>   Comma-separated extra origins that dashboard replays may target.
+                       By default only the --target and tunnel origins are allowed.
   -h, --help           Show this help message
 `);
 }
@@ -59,14 +73,28 @@ function parseArgs(argv: string[]): CliConfig {
   const autoForward = !args.has('no-forward');
   const spawnTunnel = Boolean(args.get('tunnel'));
   const tunnelUrl = (args.get('tunnel-url') as string | undefined) || null;
+  const extraAllowedOrigins: string[] = [];
+  for (const raw of String(args.get('allow-origin') || '').split(',')) {
+    if (!raw.trim()) continue;
+    const origin = toOrigin(raw.trim());
+    if (!origin) {
+      console.error(`Error: --allow-origin value is not a valid URL: ${raw.trim()}`);
+      process.exit(1);
+    }
+    extraAllowedOrigins.push(origin);
+  }
 
   if (!slug) {
     console.error('Error: --slug is required (or set HOOKBOX_SLUG).');
     printHelp();
     process.exit(1);
   }
+  if (!toOrigin(target)) {
+    console.error(`Error: --target is not a valid URL: ${target}`);
+    process.exit(1);
+  }
 
-  return { url, slug, target, token, autoForward, spawnTunnel, tunnelUrl };
+  return { url, slug, target, token, autoForward, spawnTunnel, tunnelUrl, extraAllowedOrigins };
 }
 
 async function forwardHttp(params: {
@@ -198,6 +226,30 @@ async function main(): Promise<void> {
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
 
+  // A failed WebSocket upgrade only surfaces as close code 1006, so a wrong
+  // token or slug would otherwise retry forever, silently using up Worker
+  // requests (100k/day on the free plan). Check over HTTP once and exit.
+  try {
+    const res = await fetch(`${config.url}/api/endpoints/${encodeURIComponent(config.slug)}`, {
+      headers: config.token ? { Authorization: `Bearer ${config.token}` } : {},
+    });
+    if (res.status === 401) {
+      console.error('[relay] Unauthorized: set HOOKBOX_TOKEN (or --token) to the ADMIN_TOKEN.');
+      process.exit(1);
+    }
+    if (res.status === 404) {
+      console.error(`[relay] Endpoint "${config.slug}" does not exist. Create it in the dashboard first.`);
+      process.exit(1);
+    }
+    if (res.status === 503) {
+      const body = (await res.json().catch(() => ({}))) as { error?: string };
+      console.error(`[relay] Server refused: ${body.error ?? 'HTTP 503'}`);
+      process.exit(1);
+    }
+  } catch {
+    // Server unreachable: fall through and let the reconnect loop retry.
+  }
+
   const connect = () => {
     if (shuttingDown) return;
 
@@ -211,11 +263,14 @@ async function main(): Promise<void> {
     if (currentTunnelUrl) {
       wsUrl.searchParams.set('tunnelUrl', currentTunnelUrl);
     }
-    if (config.token) {
-      wsUrl.searchParams.set('token', config.token);
-    }
-
-    const ws = new WebSocket(wsUrl.toString());
+    // Send the token as a header, not in the URL, so it never shows up in
+    // access logs. Node's built-in WebSocket (undici) accepts `headers`,
+    // which browsers do not; the dashboard uses its session cookie instead.
+    const ws = config.token
+      ? new WebSocket(wsUrl.toString(), {
+          headers: { Authorization: `Bearer ${config.token}` },
+        } as unknown as string[])
+      : new WebSocket(wsUrl.toString());
     activeWs = ws;
     let pingTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -231,7 +286,8 @@ async function main(): Promise<void> {
       }
       pingTimer = setInterval(() => {
         if (ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({ type: 'ping', ts: Date.now() }));
+          // Constant string: the hub answers it in the runtime without waking up.
+          ws.send(KEEPALIVE_PING);
         }
       }, 25_000);
     });
@@ -249,7 +305,12 @@ async function main(): Promise<void> {
         // Older hubs omit `forward`; treat that as "forward".
         await handleIncomingEvent(ws, msg.event, config, msg.forward !== false);
       } else if (msg.type === 'replay:request') {
-        await handleReplayRequest(ws, msg);
+        const allowed = new Set([
+          toOrigin(config.target)!,
+          ...(currentTunnelUrl ? [toOrigin(currentTunnelUrl)] : []),
+          ...config.extraAllowedOrigins,
+        ]);
+        await handleReplayRequest(ws, msg, allowed);
       }
     });
 
@@ -342,7 +403,36 @@ async function handleIncomingEvent(
   }
 }
 
-async function handleReplayRequest(ws: WebSocket, req: RelayReplayRequest): Promise<void> {
+async function handleReplayRequest(
+  ws: WebSocket,
+  req: RelayReplayRequest,
+  allowedOrigins: Set<string | null>
+): Promise<void> {
+  // The relay runs inside your network. Without this check, anyone holding
+  // the dashboard token could make it send requests to any host on your LAN.
+  const origin = toOrigin(req.targetUrl);
+  if (!origin || !allowedOrigins.has(origin)) {
+    const error =
+      `Refused: ${origin ?? req.targetUrl} is not an allowed replay target for this relay. ` +
+      `Allowed: ${[...allowedOrigins].filter(Boolean).join(', ')}. ` +
+      'Restart the relay with --allow-origin to permit it.';
+    console.warn(`[replay] ${req.method} ${req.targetUrl} -> ${error}`);
+    if (ws.readyState === WebSocket.OPEN) {
+      ws.send(
+        JSON.stringify({
+          type: 'replay:response',
+          replayId: req.replayId,
+          status: null,
+          durationMs: 0,
+          responseHeaders: {},
+          responseBody: '',
+          error,
+        })
+      );
+    }
+    return;
+  }
+
   const result = await forwardHttp({
     targetUrl: req.targetUrl,
     method: req.method,

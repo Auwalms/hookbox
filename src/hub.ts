@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import { insertReplay, updateEndpoint } from './db';
+import { KEEPALIVE_PING, KEEPALIVE_PONG } from './types';
 import type {
   Env,
   EventRecord,
@@ -30,6 +31,14 @@ interface PendingReplay {
 
 export class EndpointHub extends DurableObject<Env> {
   private pendingReplays = new Map<string, PendingReplay>();
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    // Relays ping every 25s. Answering in the runtime keeps a hibernated hub
+    // asleep, so idle relays cost no Durable Object duration (free plan).
+    // Auto-response matches the exact string only, so the ping must be constant.
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(KEEPALIVE_PING, KEEPALIVE_PONG));
+  }
 
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
@@ -164,6 +173,7 @@ export class EndpointHub extends DurableObject<Env> {
       return;
     }
 
+    // JSON pings from relays older than the auto-response; these wake the hub.
     if (parsed.type === 'ping') {
       this.sendToSocket(ws, { type: 'pong', ts: parsed.ts });
       return;

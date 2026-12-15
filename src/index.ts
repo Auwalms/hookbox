@@ -23,7 +23,10 @@ import type { Env, EventRecord, RelayReplayResponse, RelayStatusPayload, ReplayR
 
 const app = new Hono<{ Bindings: Env }>();
 
-const COOKIE_NAME = 'hookbox_token';
+const COOKIE_NAME = 'hookbox_session';
+// Earlier versions stored the raw admin token under this name; it is deleted
+// on login/logout and never read.
+const LEGACY_COOKIE_NAME = 'hookbox_token';
 
 function timingSafeEqual(a: string, b: string): boolean {
   const enc = new TextEncoder();
@@ -56,7 +59,44 @@ const MISCONFIGURED_ERROR =
   'ADMIN_TOKEN is not set. Hookbox refuses dashboard and API access on a public host without it. ' +
   'Run: npx wrangler secret put ADMIN_TOKEN';
 
-function isAuthorized(req: Request, env: Env, cookieToken?: string): boolean {
+// ---------- Sessions ----------
+// The dashboard cookie holds `<expiry>.<HMAC-SHA256(ADMIN_TOKEN, expiry)>`, never
+// the token itself. It is stateless (no D1 writes, which matters on the free
+// plan), expires on its own, and rotating ADMIN_TOKEN invalidates every session.
+const SESSION_TTL_SECONDS = 60 * 60 * 24 * 30;
+
+async function signSession(secret: string, expiresAt: number): Promise<string> {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    'raw',
+    enc.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const sig = await crypto.subtle.sign('HMAC', key, enc.encode(`hookbox-session:${expiresAt}`));
+  return arrayBufferToBase64(sig).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+async function createSessionValue(secret: string): Promise<string> {
+  const expiresAt = Math.floor(Date.now() / 1000) + SESSION_TTL_SECONDS;
+  return `${expiresAt}.${await signSession(secret, expiresAt)}`;
+}
+
+async function isValidSession(value: string, secret: string): Promise<boolean> {
+  const dot = value.indexOf('.');
+  if (dot <= 0) return false;
+  const expiresAt = Number(value.slice(0, dot));
+  if (!Number.isInteger(expiresAt) || expiresAt <= Date.now() / 1000) return false;
+  return timingSafeEqual(value.slice(dot + 1), await signSession(secret, expiresAt));
+}
+
+/**
+ * Accepts `Authorization: Bearer <ADMIN_TOKEN>` (CLI, scripts) or a signed
+ * session cookie (dashboard). Tokens in the query string are not accepted,
+ * so the token never lands in URLs or access logs.
+ */
+async function isAuthorized(req: Request, env: Env, sessionCookie?: string): Promise<boolean> {
   const mode = getAuthMode(req, env);
   if (mode === 'open-local') return true;
   if (mode === 'misconfigured') return false;
@@ -68,11 +108,7 @@ function isAuthorized(req: Request, env: Env, cookieToken?: string): boolean {
     if (timingSafeEqual(token, expected)) return true;
   }
 
-  const url = new URL(req.url);
-  const queryToken = url.searchParams.get('token');
-  if (queryToken && timingSafeEqual(queryToken, expected)) return true;
-
-  if (cookieToken && timingSafeEqual(cookieToken, expected)) return true;
+  if (sessionCookie && (await isValidSession(sessionCookie, expected))) return true;
 
   return false;
 }
@@ -196,7 +232,7 @@ app.all('/h/:slug', handleIngest);
 app.all('/h/:slug/*', handleIngest);
 
 // ---------- Auth Endpoints ----------
-app.get('/api/auth/status', (c) => {
+app.get('/api/auth/status', async (c) => {
   const mode = getAuthMode(c.req.raw, c.env);
   if (mode === 'misconfigured') {
     return c.json({
@@ -206,8 +242,7 @@ app.get('/api/auth/status', (c) => {
       error: MISCONFIGURED_ERROR,
     });
   }
-  const cookieToken = getCookie(c, COOKIE_NAME);
-  const authenticated = isAuthorized(c.req.raw, c.env, cookieToken);
+  const authenticated = await isAuthorized(c.req.raw, c.env, getCookie(c, COOKIE_NAME));
   return c.json({ authRequired: mode === 'token', authenticated, misconfigured: false });
 });
 
@@ -225,18 +260,20 @@ app.post('/api/auth/login', async (c) => {
     return c.json({ error: 'Invalid admin token' }, 401);
   }
   const isHttps = new URL(c.req.url).protocol === 'https:';
-  setCookie(c, COOKIE_NAME, body.token.trim(), {
+  setCookie(c, COOKIE_NAME, await createSessionValue(expected), {
     httpOnly: true,
     sameSite: 'Lax',
     secure: isHttps,
     path: '/',
-    maxAge: 60 * 60 * 24 * 30,
+    maxAge: SESSION_TTL_SECONDS,
   });
+  deleteCookie(c, LEGACY_COOKIE_NAME, { path: '/' });
   return c.json({ ok: true });
 });
 
 app.post('/api/auth/logout', (c) => {
   deleteCookie(c, COOKIE_NAME, { path: '/' });
+  deleteCookie(c, LEGACY_COOKIE_NAME, { path: '/' });
   return c.json({ ok: true });
 });
 
@@ -248,8 +285,7 @@ app.use('/api/*', async (c, next) => {
   if (getAuthMode(c.req.raw, c.env) === 'misconfigured') {
     return c.json({ error: MISCONFIGURED_ERROR }, 503);
   }
-  const cookieToken = getCookie(c, COOKIE_NAME);
-  if (!isAuthorized(c.req.raw, c.env, cookieToken)) {
+  if (!(await isAuthorized(c.req.raw, c.env, getCookie(c, COOKIE_NAME)))) {
     return c.json({ error: 'Unauthorized' }, 401);
   }
   return next();
@@ -259,8 +295,7 @@ app.use('/ws/*', async (c, next) => {
   if (getAuthMode(c.req.raw, c.env) === 'misconfigured') {
     return c.json({ error: MISCONFIGURED_ERROR }, 503);
   }
-  const cookieToken = getCookie(c, COOKIE_NAME);
-  if (!isAuthorized(c.req.raw, c.env, cookieToken)) {
+  if (!(await isAuthorized(c.req.raw, c.env, getCookie(c, COOKIE_NAME)))) {
     return c.json({ error: 'Unauthorized' }, 401);
   }
   return next();

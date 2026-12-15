@@ -1,3 +1,10 @@
+/**
+ * Keep-alive frames. Plain constant strings (not JSON) so the hub's
+ * WebSocket auto-response can answer them without waking the Durable Object.
+ */
+export const KEEPALIVE_PING = 'ping';
+export const KEEPALIVE_PONG = 'pong';
+
 export interface Env {
   DB: D1Database;
   ENDPOINT_HUB: DurableObjectNamespace;
