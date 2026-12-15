@@ -6,6 +6,12 @@
 export const KEEPALIVE_PING = 'ping';
 export const KEEPALIVE_PONG = 'pong';
 
+/**
+ * WebSocket close code the hub uses when its endpoint is deleted. Clients
+ * must not reconnect after it (a relay exits; the dashboard stops retrying).
+ */
+export const ENDPOINT_DELETED_CLOSE_CODE = 4404;
+
 export interface EndpointRecord {
   id: string;
   name: string;
@@ -90,6 +96,8 @@ export type HubServerMessage =
   | { type: 'event:new'; event: EventRecord; forward?: boolean }
   | { type: 'replay:result'; replay: ReplayRecord }
   | { type: 'relay:status'; status: RelayStatusPayload }
+  /** The endpoint's stored tunnel URL changed (a relay registered or released one). */
+  | { type: 'endpoint:tunnel'; tunnelUrl: string | null }
   | RelayReplayRequest
   | { type: 'pong'; ts: number };
 

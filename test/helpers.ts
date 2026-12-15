@@ -57,6 +57,18 @@ export function base64ToBytes(b64: string): Uint8Array {
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** Poll until `check` returns a truthy value, or fail after `timeoutMs`. */
+export async function eventually<T>(check: () => Promise<T>, timeoutMs = 2000): Promise<T> {
+  const deadline = Date.now() + timeoutMs;
+  let last: T = await check();
+  while (!last && Date.now() < deadline) {
+    await sleep(20);
+    last = await check();
+  }
+  if (!last) throw new Error(`Condition not met within ${timeoutMs}ms`);
+  return last;
+}
+
 /** A WebSocket client connected through the Worker, with a message inbox. */
 export interface TestSocket {
   ws: WebSocket;
@@ -64,6 +76,8 @@ export interface TestSocket {
   next<T = any>(match: (msg: any) => boolean, timeoutMs?: number): Promise<T>;
   /** Raw (non-JSON) frames, e.g. the keep-alive "pong". */
   raw: string[];
+  /** Resolves with the close code when the server closes the socket. */
+  closed: Promise<number>;
 }
 
 export async function connectSocket(
@@ -87,9 +101,12 @@ export async function connectSocket(
     }
   });
 
+  const closed = new Promise<number>((resolve) => ws.addEventListener('close', (evt) => resolve(evt.code)));
+
   return {
     ws,
     raw,
+    closed,
     async next(match, timeoutMs = 2000) {
       const deadline = Date.now() + timeoutMs;
       while (Date.now() < deadline) {

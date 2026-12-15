@@ -790,6 +790,17 @@ export function renderDashboardHtml(): string {
           if (!$('replayTarget').value.trim()) {
             syncDefaultReplayTarget();
           }
+        } else if (msg.type === 'endpoint:tunnel') {
+          // A relay registered or released a tunnel; drop dead links at once.
+          if (state.endpoint && state.endpoint.id === slug) {
+            const previous = state.endpoint.tunnel_url;
+            state.endpoint.tunnel_url = msg.tunnelUrl;
+            renderRelayStatus();
+            if ($('replayTarget').value.trim() === (previous || '')) {
+              $('replayTarget').value = '';
+              syncDefaultReplayTarget();
+            }
+          }
         } else if (msg.type === 'replay:result') {
           if (state.selectedEventId === msg.replay.event_id) {
             if (!state.replays.some((r) => r.id === msg.replay.id)) {
@@ -800,8 +811,17 @@ export function renderDashboardHtml(): string {
         }
       };
 
-      ws.onclose = () => {
+      ws.onclose = (e) => {
         badge.className = 'badge red';
+        if (e.code === 4404) {
+          // ENDPOINT_DELETED_CLOSE_CODE: deleted (maybe in another tab). Don't retry.
+          badge.innerHTML = '<span class="dot"></span>Endpoint deleted';
+          if (state.selectedSlug === slug) {
+            toast('This endpoint was deleted');
+            loadEndpoints();
+          }
+          return;
+        }
         badge.innerHTML = '<span class="dot"></span>Disconnected';
         state.wsRetry = setTimeout(() => {
           if (state.selectedSlug === slug) connectWs(slug);

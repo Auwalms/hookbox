@@ -399,6 +399,11 @@ app.delete('/api/endpoints/:slug', async (c) => {
   const slug = c.req.param('slug');
   const deleted = await deleteEndpoint(c.env.DB, slug);
   if (!deleted) return c.json({ error: 'Endpoint not found' }, 404);
+  // Disconnect its dashboards and relays, so a relay exits instead of
+  // reconnecting to a missing endpoint forever (wasting free-plan requests).
+  await getHubStub(c.env, slug)
+    .fetch('https://hub/close-all', { method: 'POST' })
+    .catch(() => {});
   return c.json({ ok: true });
 });
 
@@ -547,7 +552,16 @@ app.post('/api/events/:id/replay', async (c) => {
     });
   }
 
-  await insertReplay(c.env.DB, replay);
+  try {
+    await insertReplay(c.env.DB, replay);
+  } catch (err) {
+    // The event (or its whole endpoint) was deleted while the replay ran, so
+    // there's nothing to attach the result to. Still show what happened.
+    if (!(await getEvent(c.env.DB, event.id))) {
+      return c.json({ error: 'The event was deleted while it was being replayed.', replay }, 410);
+    }
+    throw err;
+  }
 
   const notifyPromise = getHubStub(c.env, event.endpoint_id)
     .fetch('https://hub/notify-replay', {

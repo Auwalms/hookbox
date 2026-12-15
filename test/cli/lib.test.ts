@@ -4,6 +4,7 @@ import {
   allowedReplayOrigins,
   buildRelaySocketUrl,
   checkEndpoint,
+  createSerialQueue,
   extractTunnelUrl,
   handleIncomingEvent,
   handleReplayRequest,
@@ -191,6 +192,79 @@ describe('small helpers', () => {
       '2026-12-15T08:00:00Z INF |  https://bright-owl-42.trycloudflare.com                    |';
     expect(extractTunnelUrl(log)).toBe('https://bright-owl-42.trycloudflare.com');
     expect(extractTunnelUrl('INF Starting tunnel')).toBeNull();
+  });
+});
+
+describe('createSerialQueue (in-order forwarding)', () => {
+  const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+  it('runs tasks one at a time in arrival order, even when earlier ones are slower', async () => {
+    const queue = createSerialQueue();
+    const log: string[] = [];
+    const task = (name: string, ms: number) => async () => {
+      log.push(`start ${name}`);
+      await wait(ms);
+      log.push(`end ${name}`);
+    };
+    await Promise.all([queue.push(task('a', 30)), queue.push(task('b', 1)), queue.push(task('c', 10))]);
+    expect(log).toEqual(['start a', 'end a', 'start b', 'end b', 'start c', 'end c']);
+  });
+
+  it('keeps going after a task fails, and reports the error', async () => {
+    const errors: unknown[] = [];
+    const queue = createSerialQueue((e) => errors.push(e));
+    const done: string[] = [];
+    await Promise.all([
+      queue.push(async () => {
+        throw new Error('boom');
+      }),
+      queue.push(async () => {
+        done.push('after');
+      }),
+    ]);
+    expect(done).toEqual(['after']);
+    expect(errors).toHaveLength(1);
+  });
+
+  it('reports how many tasks are waiting or running', async () => {
+    const queue = createSerialQueue();
+    const first = queue.push(() => wait(20));
+    queue.push(() => wait(1));
+    expect(queue.size).toBe(2);
+    await first;
+    await wait(10);
+    expect(queue.size).toBe(0);
+  });
+
+  it('does not send the next webhook until localhost has answered the previous one', async () => {
+    const order: string[] = [];
+    const app = await startServer((req, res) => {
+      order.push(`received ${req.url}`);
+      // The first request is slow; later ones are instant.
+      setTimeout(
+        () => {
+          order.push(`answered ${req.url}`);
+          res.end('ok');
+        },
+        req.url === '/first' ? 80 : 0
+      );
+    });
+    const queue = createSerialQueue();
+    const c = config({ target: app.origin });
+    await Promise.all(
+      ['/first', '/second', '/third'].map((path) =>
+        queue.push(() => handleIncomingEvent(() => {}, event({ path, query: '' }), c, true))
+      )
+    );
+    expect(order).toEqual([
+      'received /first',
+      'answered /first',
+      'received /second',
+      'answered /second',
+      'received /third',
+      'answered /third',
+    ]);
+    await app.close();
   });
 });
 

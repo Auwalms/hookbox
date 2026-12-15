@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
-import { insertReplay, updateEndpoint } from './db';
-import { KEEPALIVE_PING, KEEPALIVE_PONG } from './types';
+import { getEndpoint, insertReplay, updateEndpoint } from './db';
+import { ENDPOINT_DELETED_CLOSE_CODE, KEEPALIVE_PING, KEEPALIVE_PONG } from './types';
 import type { Env } from './env';
 import type {
   EventRecord,
@@ -73,9 +73,7 @@ export class EndpointHub extends DurableObject<Env> {
       server.serializeAttachment(attachment);
 
       if (role === 'relay') {
-        if (tunnelUrl && endpointId) {
-          await updateEndpoint(this.env.DB, endpointId, { tunnel_url: tunnelUrl });
-        }
+        if (tunnelUrl && endpointId) await this.setEndpointTunnel(endpointId, tunnelUrl);
         this.broadcastRelayStatus();
       } else {
         this.sendToSocket(server, {
@@ -85,6 +83,24 @@ export class EndpointHub extends DurableObject<Env> {
       }
 
       return new Response(null, { status: 101, webSocket: client });
+    }
+
+    // The endpoint was deleted: drop every client with a close code that tells
+    // relays and dashboards not to reconnect, and fail in-flight replays.
+    if (url.pathname === '/close-all' && request.method === 'POST') {
+      for (const ws of this.ctx.getWebSockets()) {
+        try {
+          ws.close(ENDPOINT_DELETED_CLOSE_CODE, 'Endpoint deleted');
+        } catch {
+          // Already closing.
+        }
+      }
+      for (const [id, pending] of this.pendingReplays) {
+        clearTimeout(pending.timer);
+        pending.reject(new Error('Endpoint deleted'));
+        this.pendingReplays.delete(id);
+      }
+      return Response.json({ ok: true });
     }
 
     if (url.pathname === '/status' && request.method === 'GET') {
@@ -194,11 +210,7 @@ export class EndpointHub extends DurableObject<Env> {
       if (att && att.role === 'relay') {
         att.tunnelUrl = parsed.tunnelUrl;
         ws.serializeAttachment(att);
-        if (att.endpointId) {
-          await updateEndpoint(this.env.DB, att.endpointId, {
-            tunnel_url: parsed.tunnelUrl,
-          });
-        }
+        if (att.endpointId) await this.setEndpointTunnel(att.endpointId, parsed.tunnelUrl);
         this.broadcastRelayStatus();
       }
       return;
@@ -217,23 +229,59 @@ export class EndpointHub extends DurableObject<Env> {
         error: parsed.error,
         replayed_at: new Date().toISOString(),
       };
-      await insertReplay(this.env.DB, replay);
+      try {
+        await insertReplay(this.env.DB, replay);
+      } catch {
+        // The event was deleted (cleared, expired or its endpoint removed)
+        // while the relay was forwarding it: nothing left to record against.
+        return;
+      }
       this.broadcastToRole('ui', { type: 'replay:result', replay });
     }
   }
 
   async webSocketClose(ws: WebSocket): Promise<void> {
-    const att = ws.deserializeAttachment() as SocketAttachment | null;
-    if (att?.role === 'relay') {
-      this.broadcastRelayStatus(ws);
-    }
+    await this.onRelayGone(ws);
   }
 
   async webSocketError(ws: WebSocket): Promise<void> {
+    await this.onRelayGone(ws);
+  }
+
+  /** Close and error can both fire for one socket; every step here is idempotent. */
+  private async onRelayGone(ws: WebSocket): Promise<void> {
     const att = ws.deserializeAttachment() as SocketAttachment | null;
-    if (att?.role === 'relay') {
-      this.broadcastRelayStatus(ws);
+    if (att?.role !== 'relay') return;
+    this.broadcastRelayStatus(ws);
+    await this.releaseTunnel(att, ws);
+  }
+
+  /**
+   * A quick tunnel dies with the relay that started it, so stop offering its
+   * URL. Only clears the stored URL if it is still this relay's: a URL set by
+   * hand in the endpoint settings, or by another relay since, is left alone.
+   * If another connected relay has a tunnel, its URL takes over.
+   */
+  private async releaseTunnel(att: SocketAttachment, closing: WebSocket): Promise<void> {
+    if (!att.tunnelUrl || !att.endpointId) return;
+    const endpoint = await getEndpoint(this.env.DB, att.endpointId);
+    if (!endpoint || endpoint.tunnel_url !== att.tunnelUrl) return;
+
+    let successor: string | null = null;
+    for (const ws of this.ctx.getWebSockets('relay')) {
+      if (ws === closing) continue;
+      const other = ws.deserializeAttachment() as SocketAttachment | null;
+      if (other?.tunnelUrl) {
+        successor = other.tunnelUrl;
+        break;
+      }
     }
+    await this.setEndpointTunnel(att.endpointId, successor);
+  }
+
+  private async setEndpointTunnel(endpointId: string, tunnelUrl: string | null): Promise<void> {
+    await updateEndpoint(this.env.DB, endpointId, { tunnel_url: tunnelUrl });
+    this.broadcastToRole('ui', { type: 'endpoint:tunnel', tunnelUrl });
   }
 
   /** The most recently connected relay with auto-forward on, if any. */

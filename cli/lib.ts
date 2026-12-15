@@ -214,6 +214,29 @@ export async function forwardHttp(params: {
   }
 }
 
+/**
+ * Runs tasks one at a time, in the order they were added. Live webhooks are
+ * forwarded through this so localhost sees them in the order they arrived,
+ * even when an earlier forward is slow. A failing task doesn't stop the rest.
+ */
+export function createSerialQueue(onError: (err: unknown) => void = () => {}) {
+  let tail: Promise<void> = Promise.resolve();
+  let pending = 0;
+  return {
+    push(task: () => Promise<void>): Promise<void> {
+      pending++;
+      const run = tail.then(task).catch(onError).finally(() => {
+        pending--;
+      });
+      tail = run;
+      return run;
+    },
+    get size() {
+      return pending;
+    },
+  };
+}
+
 /** Sends a message to the hub (relay.ts: JSON over the socket, if open). */
 export type SendToHub = (msg: Record<string, unknown>) => void;
 

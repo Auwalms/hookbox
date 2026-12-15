@@ -2,7 +2,7 @@
 // Process wiring only: argv, exit codes, the WebSocket, timers and cloudflared.
 // The logic lives in ./lib.ts, where it is unit-tested.
 import { spawn, type ChildProcess } from 'node:child_process';
-import { KEEPALIVE_PING } from '../src/types';
+import { ENDPOINT_DELETED_CLOSE_CODE, KEEPALIVE_PING } from '../src/types';
 import type { HubServerMessage } from '../src/types';
 import {
   CliUsageError,
@@ -11,6 +11,7 @@ import {
   authHeaders,
   buildRelaySocketUrl,
   checkEndpoint,
+  createSerialQueue,
   extractTunnelUrl,
   handleIncomingEvent,
   handleReplayRequest,
@@ -100,11 +101,25 @@ async function main(): Promise<void> {
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
 
-  const fatal = await checkEndpoint(config);
-  if (fatal) {
-    console.error(`[relay] ${fatal}`);
+  /** Stop for good: print why, stop cloudflared, exit 1. */
+  const fail = (message: string): never => {
+    shuttingDown = true;
+    console.error(`[relay] ${message}`);
+    if (tunnelProc && !tunnelProc.killed) tunnelProc.kill('SIGTERM');
     process.exit(1);
-  }
+  };
+
+  const fatal = await checkEndpoint(config);
+  if (fatal) fail(fatal);
+
+  // Always sends on the current socket, so results of work that finishes
+  // after a reconnect still reach the hub.
+  const send: SendToHub = (msg) => {
+    if (activeWs && activeWs.readyState === WebSocket.OPEN) activeWs.send(JSON.stringify(msg));
+  };
+  // Live webhooks are forwarded one at a time, in arrival order. Dashboard
+  // replays bypass the queue: they're on-demand and the hub waits only 25s.
+  const forwardQueue = createSerialQueue((err) => console.error('[forward] Unexpected error:', err));
 
   const connect = () => {
     if (shuttingDown) return;
@@ -116,9 +131,6 @@ async function main(): Promise<void> {
       headers: authHeaders(config),
     } as unknown as string[]);
     activeWs = ws;
-    const send: SendToHub = (msg) => {
-      if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
-    };
     let pingTimer: ReturnType<typeof setInterval> | null = null;
 
     ws.addEventListener('open', () => {
@@ -135,7 +147,7 @@ async function main(): Promise<void> {
       }, 25_000);
     });
 
-    ws.addEventListener('message', async (evt) => {
+    ws.addEventListener('message', (evt) => {
       if (typeof evt.data !== 'string') return;
       let msg: HubServerMessage;
       try {
@@ -144,21 +156,35 @@ async function main(): Promise<void> {
         return; // e.g. the bare "pong" keep-alive reply
       }
       if (msg.type === 'event:new') {
+        const { event } = msg;
         // Older hubs omit `forward`; treat that as "forward".
-        await handleIncomingEvent(send, msg.event, config, msg.forward !== false);
+        const selected = msg.forward !== false;
+        if (forwardQueue.size > 0) {
+          console.log(`[queue] ${event.method} ${event.path} waiting behind ${forwardQueue.size} event(s)`);
+        }
+        void forwardQueue.push(() => handleIncomingEvent(send, event, config, selected));
       } else if (msg.type === 'replay:request') {
-        await handleReplayRequest(send, msg, allowedReplayOrigins(config, currentTunnelUrl));
+        void handleReplayRequest(send, msg, allowedReplayOrigins(config, currentTunnelUrl));
       }
     });
 
     ws.addEventListener('close', (evt) => {
       if (pingTimer) clearInterval(pingTimer);
       if (shuttingDown) return;
-      console.warn(
-        `[relay] Disconnected (code ${evt.code}). Reconnecting in ${Math.round(reconnectDelayMs / 1000)}s...`
-      );
-      setTimeout(connect, reconnectDelayMs);
+      if (evt.code === ENDPOINT_DELETED_CLOSE_CODE) {
+        fail(`Endpoint "${config.slug}" was deleted from the dashboard. Exiting.`);
+      }
+      const delay = reconnectDelayMs;
       reconnectDelayMs = nextReconnectDelay(reconnectDelayMs);
+      console.warn(`[relay] Disconnected (code ${evt.code}). Reconnecting in ${Math.round(delay / 1000)}s...`);
+      setTimeout(async () => {
+        // A failed upgrade shows only as code 1006, so re-check over HTTP:
+        // exit if the endpoint is gone or the token was rotated, instead of
+        // retrying forever. An unreachable server just means "keep trying".
+        const reason = await checkEndpoint(config);
+        if (reason) fail(reason);
+        connect();
+      }, delay);
     });
 
     ws.addEventListener('error', () => {
