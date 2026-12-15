@@ -74,7 +74,12 @@ The tests run inside workerd, the real Workers runtime, through `@cloudflare/vit
 - `test/integration/replay.test.ts`: server replay keeps the bytes and signatures, drops Cloudflare headers, records errors, and refuses raw replay of truncated events. Outbound `fetch` is stubbed.
 - `test/integration/hub.test.ts`: live dashboard push, single-relay forwarding and failover, forward results, relay replay round trips, and the keep-alive auto-response.
 
-The CLI relay's own logic (allowed replay origins, the startup check) is not covered yet.
+The CLI relay's tests run on Node in a separate vitest project. Its logic lives in `cli/lib.ts`, and `cli/relay.ts` only connects that logic to the process, the WebSocket and `cloudflared`.
+
+- `test/cli/lib.test.ts`: argument parsing, allowed replay origins (including LAN targets, other ports, non-http schemes and redirects), the startup token and slug check, and auto-forward and replay sent to a real local HTTP server.
+- `test/cli/relay-process.test.ts`: runs the real CLI as a child process and checks its exit codes and messages for `--help`, bad arguments, a wrong token and an unknown slug.
+
+Run one side with `npx vitest run --project worker` or `--project cli`.
 
 ## Deploy to Cloudflare Workers (Permanent URL)
 
