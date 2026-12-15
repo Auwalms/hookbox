@@ -15,6 +15,7 @@ export function releaseNotes(changelog: string, version: string): string {
   return body;
 }
 
+/* istanbul ignore if -- runs only when the file is executed as a script */
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const version = (process.argv[2] ?? '').replace(/^v/, '');
   if (!version) {

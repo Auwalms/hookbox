@@ -2,6 +2,13 @@
 
 <h1 align="center">Hookbox</h1>
 
+<p align="center">
+  <a href="https://github.com/Auwalms/hookbox/actions/workflows/ci.yml"><img src="https://github.com/Auwalms/hookbox/actions/workflows/ci.yml/badge.svg" alt="CI status" /></a>
+  <a href="https://codecov.io/gh/Auwalms/hookbox"><img src="https://codecov.io/gh/Auwalms/hookbox/graph/badge.svg" alt="Test coverage" /></a>
+  <a href="https://www.npmjs.com/package/hookbox-cli"><img src="https://img.shields.io/npm/v/hookbox-cli" alt="hookbox-cli on npm" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license" /></a>
+</p>
+
 Your own webhook inbox. Point any service's webhooks at Hookbox, watch them arrive live, check their signatures, and send them to the app on your laptop, again and again, without asking the provider to resend.
 
 It runs on **your** Cloudflare account, fits the **free plan**, and only you can see it.
@@ -134,6 +141,8 @@ A cut-short event can't be replayed as received or have its signature checked, b
 ## Contributing
 
 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) covers running Hookbox locally, the project layout, tests, CI and releases. In short: `npm run dev` to run it, and `npm run typecheck && npm test` before a pull request.
+
+**Tested:** over 200 tests, run in Cloudflare's real Workers runtime and on Node.js. CI fails any change that drops coverage below 80%; the coverage badge above shows the current figure. `npm run test:coverage` shows the full report. [What's measured, and what isn't](docs/DEVELOPMENT.md#coverage).
 
 To report a security problem, use the repository's **Security** tab → **Report a vulnerability**, not a public issue. See [SECURITY.md](SECURITY.md).
 
