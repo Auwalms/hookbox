@@ -36,7 +36,7 @@ You need a Cloudflare account (the free plan is enough), Node 22.19 or newer, an
    ```bash
    npm run deploy
    ```
-   Wrangler may write your database's ID into `wrangler.jsonc`. It isn't needed, and it would break deploys for anyone who forks your copy, so discard it:
+   Wrangler may write your database's ID into `wrangler.jsonc`. It isn't needed.
    ```bash
    git restore wrangler.jsonc
    ```
@@ -50,7 +50,9 @@ You need a Cloudflare account (the free plan is enough), Node 22.19 or newer, an
    ```bash
    curl -s -o /dev/null -w "%{http_code}\n" https://hookbox.<your-subdomain>.workers.dev/api/endpoints   # 401: locked
    ```
-   Open the URL in a browser, sign in with the token, and create an endpoint. Your webhook URL is `https://hookbox.<your-subdomain>.workers.dev/h/<slug>`.
+   Open the URL in a browser, sign in with the token, and create an endpoint. Its webhook URL is `https://hookbox.<your-subdomain>.workers.dev/h/<slug>`, shown with a copy button at the top of the endpoint's page and under its name in the sidebar.
+
+   The URL uses the endpoint's **slug**, not its **name**. If you leave **Custom Slug** blank, Hookbox generates a random slug, so a name like "Stripe" does not give you `/h/stripe`. An unknown slug returns `404 Unknown webhook endpoint`. Random slugs are the safer choice (see [Keeping your instance private](#keeping-your-instance-private)).
 7. **Optional: check the CPU limit.** Run `npm run cpu-check` as described in [Checking the free-plan CPU limit](#checking-the-free-plan-cpu-limit).
 
 ### Updating

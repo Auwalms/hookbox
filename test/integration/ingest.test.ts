@@ -16,8 +16,21 @@ describe('webhook ingest', () => {
     expect(await res.text()).toBe('accepted');
   });
 
-  it('returns 404 for an unknown endpoint', async () => {
-    expect((await call('/h/nope-nope', { method: 'POST' })).status).toBe(404);
+  it('returns 404 for an unknown endpoint, explaining that URLs use the slug', async () => {
+    const res = await call('/h/nope-nope', { method: 'POST' });
+    expect(res.status).toBe(404);
+    const body = (await res.json()) as { error: string; slug: string; hint: string };
+    expect(body).toMatchObject({ error: 'Unknown webhook endpoint', slug: 'nope-nope' });
+    expect(body.hint).toContain('slug, not its display name');
+  });
+
+  it('uses a random slug, not the name, when no slug is given', async () => {
+    const { status, json } = await api('/api/endpoints', { method: 'POST', body: { name: 'Monnify' } });
+    expect(status).toBe(201);
+    expect(json.endpoint.name).toBe('Monnify');
+    expect(json.endpoint.id).toMatch(/^[a-z0-9]{10}$/);
+    expect((await call('/h/monnify', { method: 'POST' })).status).toBe(404);
+    expect((await call(`/h/${json.endpoint.id}`, { method: 'POST' })).status).toBe(200);
   });
 
   it('stores raw bytes exactly, plus method, subpath, query and headers', async () => {

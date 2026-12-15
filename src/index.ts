@@ -132,7 +132,17 @@ async function handleIngest(c: any) {
   const slug = c.req.param('slug');
   const endpoint = await getEndpoint(c.env.DB, slug);
   if (!endpoint) {
-    return c.json({ error: 'Unknown webhook endpoint', slug }, 404);
+    // Public: says nothing about other endpoints, only how URLs are formed.
+    return c.json(
+      {
+        error: 'Unknown webhook endpoint',
+        slug,
+        hint:
+          'No endpoint has this slug. Webhook URLs use the endpoint slug, not its display name; ' +
+          'copy the exact URL from the dashboard.',
+      },
+      404
+    );
   }
 
   const url = new URL(c.req.url);
