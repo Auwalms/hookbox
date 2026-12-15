@@ -214,6 +214,7 @@ export function verdict(rows: Row[], currentMaxBodyKb: number | null, repeats = 
 
 // ---------------------------------------------------------------------------
 
+/* istanbul ignore next -- needs a deployed Worker and `wrangler tail`, so it can't run in CI. The helpers above are unit-tested. */
 async function main(): Promise<void> {
   let opts: Options;
   try {
@@ -364,6 +365,7 @@ async function main(): Promise<void> {
   process.exit(0);
 }
 
+/* istanbul ignore if -- runs only when the file is executed as a script */
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main().catch((err) => {
     console.error('cpu-check failed:', err);
