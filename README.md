@@ -66,6 +66,8 @@ git restore wrangler.jsonc
 
 Your data, token and URL carry over. The migrations so far only add to the schema. Any future migration that changes existing data will say so in its release notes.
 
+To stay on a tested version rather than the latest `main`, check out a release tag instead of pulling, for example `git checkout v0.1.0`. [CHANGELOG.md](CHANGELOG.md) lists what changed in each version. Read every entry since your version before updating.
+
 ### Keeping your instance private
 
 Each instance has exactly one user: whoever holds its `ADMIN_TOKEN`.
@@ -182,6 +184,12 @@ Run one side with `npx vitest run --project worker` or `--project cli`.
 `npm run typecheck` checks the two sides separately. `tsconfig.json` covers the Worker with Workers types only, and `tsconfig.cli.json` covers the CLI with Node types only. The CLI may import only the runtime-neutral `src/types.ts` and `src/forwarding.ts`.
 
 **CI:** `.github/workflows/ci.yml` runs typecheck, tests and a `wrangler deploy --dry-run` build on Node 22 and 24, for every push to `main` and every pull request. It needs no Cloudflare account or secrets.
+
+**Dependencies:** Dependabot opens grouped update PRs every Monday (`.github/dependabot.yml`), and CI tests each one. Wrangler and the `@cloudflare/*` packages move together in one PR. Dependabot doesn't change `compatibility_date`, so `test/repo/self-hosting.test.ts` fails once it is more than 180 days old. Bump the date in `wrangler.jsonc` when that happens.
+
+## Security
+
+To report a vulnerability, use the repository's **Security** tab and choose **Report a vulnerability**. Please don't open a public issue. See [SECURITY.md](SECURITY.md) for what's in scope.
 
 ## License
 

@@ -44,3 +44,34 @@ describe('self-hosting', () => {
     expect(read('.dev.vars.example')).toMatch(/^ADMIN_TOKEN=dev-secret-change-me$/m);
   });
 });
+
+// Dependabot updates Wrangler but never compatibility_date, so this test is
+// the reminder. It fails once the date falls more than MAX_AGE_DAYS behind,
+// which can happen on a PR that changes nothing else: bump the date (to no
+// later than the installed workerd's release date) and run the tests.
+const MAX_AGE_DAYS = 180;
+
+describe('compatibility date', () => {
+  const date = wranglerConfig().compatibility_date as string;
+
+  it('is a real YYYY-MM-DD date', () => {
+    expect(date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(Number.isNaN(Date.parse(`${date}T00:00:00Z`))).toBe(false);
+  });
+
+  it(`is no more than ${MAX_AGE_DAYS} days old`, () => {
+    const ageDays = (Date.now() - Date.parse(`${date}T00:00:00Z`)) / 86_400_000;
+    expect(
+      ageDays,
+      `compatibility_date ${date} is ${Math.floor(ageDays)} days old. Set it to a recent date in ` +
+        'wrangler.jsonc, then run npm test and check the Workers compatibility flags changelog.'
+    ).toBeLessThanOrEqual(MAX_AGE_DAYS);
+  });
+});
+
+describe('release metadata', () => {
+  it('package.json version has a CHANGELOG entry', () => {
+    const { version } = JSON.parse(read('package.json'));
+    expect(read('CHANGELOG.md'), `add a "## [${version}]" section to CHANGELOG.md`).toContain(`## [${version}]`);
+  });
+});

@@ -1,0 +1,24 @@
+# Changelog
+
+All notable changes to Hookbox. Versions follow [Semantic Versioning](https://semver.org/); before 1.0, a minor version may include breaking changes, and they are listed under **Breaking**.
+
+When you update a self-hosted instance, read every entry since your version. Migrations are applied by `npm run deploy`.
+
+## [0.1.0] - 2026-12-15
+
+First release.
+
+### Features
+
+- Webhook endpoints at `/h/<slug>` with random slugs and a configurable response (status, headers, body).
+- Stores the exact raw request bytes, headers and a text preview of each event.
+- Live dashboard over hibernatable WebSockets, with a ping auto-response so the Durable Object stays asleep when idle.
+- Replay from the server, or through the relay to localhost, keeping the original body bytes so signatures still verify.
+- Node CLI relay (`npm run relay`) with an optional `cloudflared` browser tunnel. One relay auto-forwards at a time, in the order events arrive, and another takes over when it disconnects.
+- Admin token auth with a signed session cookie. The token is sent as an `Authorization` header and never in the URL. Without `ADMIN_TOKEN` the deployed Worker refuses requests (503) instead of running open.
+- Relay replays are only sent to the relay's own `--target` origin.
+- Free-plan limits: 128 KB bodies (larger ones are stored truncated and flagged), 200 events per endpoint, 7-day retention by a daily cron, and a storage gauge against D1's 500 MB.
+- `npm run cpu-check` measures CPU time per payload size on your deployment and suggests a `MAX_BODY_BYTES`.
+- Self-hosting guide, MIT license, integration tests in workerd, CLI tests and CI on Node 22 and 24.
+
+[0.1.0]: https://github.com/Auwalms/hookbox/releases/tag/v0.1.0
