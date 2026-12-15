@@ -30,6 +30,11 @@ describe('routing', () => {
     expect((await call(path, { method, headers: AUTH })).status).not.toBe(401);
   });
 
+  it('the dashboard page has an inline favicon, so browsers need no /favicon.ico request', async () => {
+    const html = await (await call('/')).text();
+    expect(html).toMatch(/<link rel="icon" type="image\/svg\+xml" href="data:image\/svg\+xml,%3Csvg/);
+  });
+
   it('the /ws/* auth check covers the socket route', async () => {
     const slug = await createEndpoint();
     const res = await call(`/ws/${slug}?role=ui`, { headers: { Upgrade: 'websocket' } });

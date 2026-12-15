@@ -2,7 +2,7 @@ name: Release
 
 # Push a tag like v0.3.0 to publish a GitHub release. The tag must match
 # package.json's version, and CHANGELOG.md must have a "## [0.3.0]" section,
-# which becomes the release notes. See the README's "Releasing" section.
+# which becomes the release notes. See "Releasing" in docs/DEVELOPMENT.md.
 on:
   push:
     tags: ['v*']

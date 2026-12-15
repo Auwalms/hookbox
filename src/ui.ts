@@ -1,6 +1,18 @@
 import { EVENT_EXPORT_JS } from './export';
 import { SIGNATURE_VERIFIER_JS } from './signatures';
 
+// The tab icon: a hook in the dashboard's accent blue. Inlined as a data URI
+// so browsers don't make a separate /favicon.ico request, which would count
+// against the free plan's daily Worker requests.
+const FAVICON_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">' +
+  '<rect width="32" height="32" rx="7" fill="#3b82f6"/>' +
+  '<path d="M19 7v11.5a5.5 5.5 0 0 1-11 0V15" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round"/>' +
+  '<path d="M5 17.5 8 13.5l3 4" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>' +
+  '<circle cx="19" cy="7" r="2.6" fill="#fff"/>' +
+  '</svg>';
+export const FAVICON_DATA_URI = 'data:image/svg+xml,' + encodeURIComponent(FAVICON_SVG);
+
 export function renderDashboardHtml(): string {
   return `<!DOCTYPE html>
 <html lang="en">
@@ -8,6 +20,8 @@ export function renderDashboardHtml(): string {
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Hookbox — Webhook Listener &amp; Replayer</title>
+  <link rel="icon" type="image/svg+xml" href="${FAVICON_DATA_URI}" />
+  <meta name="theme-color" content="#0b0e14" />
   <style>
     :root {
       --bg: #0b0e14;

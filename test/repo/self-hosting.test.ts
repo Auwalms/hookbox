@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { releaseNotes } from '../../scripts/release-notes';
+import { FAVICON_DATA_URI } from '../../src/ui';
 
 const ROOT = path.resolve(__dirname, '../..');
 const read = (file: string) => readFileSync(path.join(ROOT, file), 'utf8');
@@ -67,6 +68,13 @@ describe('compatibility date', () => {
       `compatibility_date ${date} is ${Math.floor(ageDays)} days old. Set it to a recent date in ` +
         'wrangler.jsonc, then run npm test and check the Workers compatibility flags changelog.'
     ).toBeLessThanOrEqual(MAX_AGE_DAYS);
+  });
+});
+
+describe('icon', () => {
+  it("docs/icon.svg (shown in the README) is the dashboard's favicon", () => {
+    const svg = decodeURIComponent(FAVICON_DATA_URI.slice('data:image/svg+xml,'.length));
+    expect(read('docs/icon.svg').trim(), 'regenerate docs/icon.svg from FAVICON_SVG in src/ui.ts').toBe(svg);
   });
 });
 
