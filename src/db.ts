@@ -21,7 +21,7 @@ export function base64ToUint8Array(base64: string): Uint8Array {
   return bytes;
 }
 
-export function decodeTextPreview(buffer: ArrayBuffer, maxChars = 200_000): string | null {
+export function decodeTextPreview(buffer: ArrayBuffer, maxChars = 64_000): string | null {
   if (buffer.byteLength === 0) return '';
   try {
     const decoder = new TextDecoder('utf-8', { fatal: false, ignoreBOM: false });
@@ -192,8 +192,8 @@ export async function insertEvent(
   await db
     .prepare(
       `INSERT INTO events
-        (id, endpoint_id, method, path, query, headers, body_base64, body_text, body_size, content_type, source_ip, received_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        (id, endpoint_id, method, path, query, headers, body_base64, body_text, body_size, body_truncated, content_type, source_ip, received_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .bind(
       event.id,
@@ -205,6 +205,7 @@ export async function insertEvent(
       event.body_base64,
       event.body_text,
       event.body_size,
+      event.body_truncated,
       event.content_type,
       event.source_ip,
       event.received_at

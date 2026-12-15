@@ -5,7 +5,9 @@
   "compatibility_date": "2025-02-14",
   "compatibility_flags": ["nodejs_compat"],
   "vars": {
-    "MAX_EVENTS_PER_ENDPOINT": "500"
+    "MAX_EVENTS_PER_ENDPOINT": "500",
+    // Bodies larger than this are stored truncated (D1 rows max out at ~2 MB).
+    "MAX_BODY_BYTES": "524288"
   },
   "d1_databases": [
     {

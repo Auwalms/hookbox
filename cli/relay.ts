@@ -246,7 +246,8 @@ async function main(): Promise<void> {
       }
 
       if (msg.type === 'event:new') {
-        await handleIncomingEvent(ws, msg.event, config);
+        // Older hubs omit `forward`; treat that as "forward".
+        await handleIncomingEvent(ws, msg.event, config, msg.forward !== false);
       } else if (msg.type === 'replay:request') {
         await handleReplayRequest(ws, msg);
       }
@@ -275,14 +276,44 @@ async function main(): Promise<void> {
 async function handleIncomingEvent(
   ws: WebSocket,
   event: EventRecord,
-  config: CliConfig
+  config: CliConfig,
+  selectedToForward: boolean
 ): Promise<void> {
   if (!config.autoForward) {
     console.log(`[event] Captured ${event.method} ${event.path} (${event.body_size} B)`);
     return;
   }
+  if (!selectedToForward) {
+    console.log(
+      `[event] Captured ${event.method} ${event.path} (${event.body_size} B), ` +
+        'not forwarded: another relay connected more recently and is forwarding'
+    );
+    return;
+  }
 
   const targetUrl = buildTargetUrl(config.target, event.path, event.query, true);
+
+  if (event.body_truncated) {
+    const error =
+      `Body (${event.body_size} B) exceeded MAX_BODY_BYTES and was stored truncated; ` +
+      'not forwarded. Replay it from the dashboard with an edited payload.';
+    console.warn(`[forward] ${event.method} ${targetUrl} -> SKIPPED: ${error}`);
+    if (ws.readyState === WebSocket.OPEN) {
+      ws.send(
+        JSON.stringify({
+          type: 'relay:forward_result',
+          eventId: event.id,
+          targetUrl,
+          status: null,
+          durationMs: 0,
+          responseHeaders: {},
+          responseBody: '',
+          error,
+        })
+      );
+    }
+    return;
+  }
   const headers = JSON.parse(event.headers || '{}') as Record<string, string>;
   const result = await forwardHttp({
     targetUrl,

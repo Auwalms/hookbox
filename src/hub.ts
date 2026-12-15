@@ -84,9 +84,14 @@ export class EndpointHub extends DurableObject<Env> {
 
     if (url.pathname === '/notify-event' && request.method === 'POST') {
       const { event } = (await request.json()) as { event: EventRecord };
-      const msg: HubServerMessage = { type: 'event:new', event };
-      this.broadcastToRole('ui', msg);
-      this.broadcastToRole('relay', msg);
+      this.broadcastToRole('ui', { type: 'event:new', event });
+      // Only one relay auto-forwards, so a second terminal (or a stale
+      // reconnect) never delivers the same webhook to localhost twice.
+      // The others still receive the event so they can log it.
+      const forwarder = this.getForwardingRelay();
+      for (const ws of this.ctx.getWebSockets('relay')) {
+        this.sendToSocket(ws, { type: 'event:new', event, forward: ws === forwarder });
+      }
       return Response.json({ ok: true });
     }
 
@@ -221,8 +226,25 @@ export class EndpointHub extends DurableObject<Env> {
     }
   }
 
+  /** The most recently connected relay with auto-forward on, if any. */
+  private getForwardingRelay(excluding?: WebSocket): WebSocket | null {
+    let best: WebSocket | null = null;
+    let bestAt = '';
+    for (const ws of this.ctx.getWebSockets('relay')) {
+      if (ws === excluding) continue;
+      const att = ws.deserializeAttachment() as SocketAttachment | null;
+      if (!att || att.autoForward === false) continue;
+      if (att.connectedAt >= bestAt) {
+        best = ws;
+        bestAt = att.connectedAt;
+      }
+    }
+    return best;
+  }
+
   private getRelayStatus(excluding?: WebSocket): RelayStatusPayload {
     const relays: RelayClientInfo[] = [];
+    const forwarder = this.getForwardingRelay(excluding);
     for (const ws of this.ctx.getWebSockets('relay')) {
       if (ws === excluding) continue;
       const att = ws.deserializeAttachment() as SocketAttachment | null;
@@ -233,6 +255,7 @@ export class EndpointHub extends DurableObject<Env> {
         autoForward: att.autoForward ?? true,
         tunnelUrl: att.tunnelUrl ?? null,
         connectedAt: att.connectedAt,
+        forwarding: ws === forwarder,
       });
     }
     return {

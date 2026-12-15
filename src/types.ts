@@ -3,6 +3,7 @@ export interface Env {
   ENDPOINT_HUB: DurableObjectNamespace;
   ADMIN_TOKEN?: string;
   MAX_EVENTS_PER_ENDPOINT?: string;
+  MAX_BODY_BYTES?: string;
 }
 
 export interface EndpointRecord {
@@ -30,7 +31,8 @@ export interface EventRecord {
   headers: string; // JSON string of Record<string, string>
   body_base64: string;
   body_text: string | null;
-  body_size: number;
+  body_size: number; // original size in bytes, even when truncated
+  body_truncated: number; // 1 when only the first MAX_BODY_BYTES were stored
   content_type: string | null;
   source_ip: string | null;
   received_at: string;
@@ -55,6 +57,7 @@ export interface RelayClientInfo {
   autoForward: boolean;
   tunnelUrl: string | null;
   connectedAt: string;
+  forwarding: boolean; // true for the single relay that auto-forwards live events
 }
 
 export interface RelayStatusPayload {
@@ -84,7 +87,7 @@ export interface RelayReplayResponse {
 }
 
 export type HubServerMessage =
-  | { type: 'event:new'; event: EventRecord }
+  | { type: 'event:new'; event: EventRecord; forward?: boolean }
   | { type: 'replay:result'; replay: ReplayRecord }
   | { type: 'relay:status'; status: RelayStatusPayload }
   | RelayReplayRequest

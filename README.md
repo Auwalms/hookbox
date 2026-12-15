@@ -50,6 +50,13 @@ npm run relay -- \
 
 - `--tunnel` spawns `cloudflared tunnel --url http://localhost:3000` (install via `brew install cloudflared`), prints the `https://*.trycloudflare.com` URL, and syncs it to the Hookbox UI automatically.
 - Add `--no-forward` if you only want manual replays from the dashboard instead of automatic live forwarding.
+- If several relays are connected to one endpoint, only the **most recently connected** relay with auto-forward on forwards live events, so localhost never gets duplicates. The others just log what arrives.
+
+## Limits
+
+- **Body size:** bodies over `MAX_BODY_BYTES` (default 512 KB, set in `wrangler.jsonc`) are stored truncated and flagged. The sender still gets the endpoint's configured response. A truncated event can't be replayed or auto-forwarded with its raw body, but you can replay it with an edited payload.
+- **Storage failures** never turn into a `500` for the sender: the endpoint's configured response is still returned, with `x-hookbox-stored: false` in place of `x-hookbox-event-id`.
+- **Retention:** each endpoint keeps the newest `MAX_EVENTS_PER_ENDPOINT` events (default 500).
 
 ## Deploy to Cloudflare Workers (Permanent URL)
 
@@ -65,7 +72,7 @@ npm run relay -- \
    ```bash
    npm run db:migrate:remote
    ```
-4. Set your dashboard/CLI admin token:
+4. Set your dashboard/CLI admin token (**required**: without it, the deployed dashboard, API and WebSockets return `503` and refuse access; only `localhost` runs without a token):
    ```bash
    npx wrangler secret put ADMIN_TOKEN
    ```

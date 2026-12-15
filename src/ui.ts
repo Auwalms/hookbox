@@ -460,6 +460,13 @@ export function renderDashboardHtml(): string {
     async function boot() {
       const auth = await api('/api/auth/status');
       state.authRequired = auth.authRequired;
+      if (auth.misconfigured) {
+        showLogin();
+        $('loginError').textContent = auth.error;
+        $('loginError').style.display = 'block';
+        $('loginForm').querySelectorAll('input, button').forEach((el) => { el.disabled = true; });
+        return;
+      }
       if (auth.authRequired && !auth.authenticated) {
         showLogin();
         return;
@@ -550,8 +557,12 @@ export function renderDashboardHtml(): string {
 
       const parts = [];
       if (rs.connected) {
-        const first = rs.relays[0];
-        parts.push('Localhost target: <code>' + escapeHtml(first.target) + '</code>' + (first.autoForward ? ' (auto-forward ON)' : ' (manual replay)'));
+        const forwarder = rs.relays.find((r) => r.forwarding);
+        const first = forwarder || rs.relays[0];
+        parts.push('Localhost target: <code>' + escapeHtml(first.target) + '</code>' + (forwarder ? ' (auto-forward ON via ' + escapeHtml(forwarder.clientId) + ')' : ' (manual replay)'));
+        if (forwarder && rs.relays.length > 1) {
+          parts.push('Only ' + escapeHtml(forwarder.clientId) + ' forwards live events (most recently connected)');
+        }
       } else {
         parts.push('Run the CLI relay to forward webhooks to localhost or spin up a browser tunnel.');
       }
@@ -640,7 +651,7 @@ export function renderDashboardHtml(): string {
       $('detailPath').textContent = ev.path + (ev.query ? '?' + ev.query : '');
       $('detailMeta').textContent = [
         fmtTime(ev.received_at),
-        fmtBytes(ev.body_size),
+        fmtBytes(ev.body_size) + (ev.body_truncated ? ' (truncated: raw replay disabled)' : ''),
         ev.source_ip || '',
       ].filter(Boolean).join(' • ');
       $('replayCountBadge').textContent = String(state.replays.length);

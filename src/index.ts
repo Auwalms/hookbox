@@ -37,9 +37,30 @@ function timingSafeEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 
+const LOCAL_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]']);
+const DEFAULT_MAX_BODY_BYTES = 512 * 1024;
+
+/**
+ * 'token'         ADMIN_TOKEN is set; requests must present it.
+ * 'open-local'    No token, but the request is to localhost (wrangler dev): allow.
+ * 'misconfigured' No token on a public host: refuse everything (fail closed).
+ */
+type AuthMode = 'token' | 'open-local' | 'misconfigured';
+
+function getAuthMode(req: Request, env: Env): AuthMode {
+  if (env.ADMIN_TOKEN?.trim()) return 'token';
+  return LOCAL_HOSTNAMES.has(new URL(req.url).hostname) ? 'open-local' : 'misconfigured';
+}
+
+const MISCONFIGURED_ERROR =
+  'ADMIN_TOKEN is not set. Hookbox refuses dashboard and API access on a public host without it. ' +
+  'Run: npx wrangler secret put ADMIN_TOKEN';
+
 function isAuthorized(req: Request, env: Env, cookieToken?: string): boolean {
-  const expected = env.ADMIN_TOKEN?.trim();
-  if (!expected) return true;
+  const mode = getAuthMode(req, env);
+  if (mode === 'open-local') return true;
+  if (mode === 'misconfigured') return false;
+  const expected = env.ADMIN_TOKEN!.trim();
 
   const authHeader = req.headers.get('Authorization');
   if (authHeader?.startsWith('Bearer ')) {
@@ -85,9 +106,16 @@ async function handleIngest(c: any) {
     headersObj[key.toLowerCase()] = value;
   });
 
-  const rawBuffer = await c.req.raw.arrayBuffer();
-  const bodyBase64 = arrayBufferToBase64(rawBuffer);
-  const bodyText = decodeTextPreview(rawBuffer);
+  // D1 rows are capped at ~2 MB and base64 adds a third, so store at most
+  // MAX_BODY_BYTES of the body. Truncated events are flagged and cannot be
+  // replayed with their raw body (signatures would not verify anyway).
+  const maxBodyBytes =
+    Number.parseInt(c.env.MAX_BODY_BYTES ?? '', 10) || DEFAULT_MAX_BODY_BYTES;
+  const rawBuffer: ArrayBuffer = await c.req.raw.arrayBuffer();
+  const truncated = rawBuffer.byteLength > maxBodyBytes;
+  const storedBuffer = truncated ? rawBuffer.slice(0, maxBodyBytes) : rawBuffer;
+  const bodyBase64 = arrayBufferToBase64(storedBuffer);
+  const bodyText = decodeTextPreview(storedBuffer);
 
   const event: EventRecord = {
     id: crypto.randomUUID(),
@@ -99,6 +127,7 @@ async function handleIngest(c: any) {
     body_base64: bodyBase64,
     body_text: bodyText,
     body_size: rawBuffer.byteLength,
+    body_truncated: truncated ? 1 : 0,
     content_type: c.req.header('content-type') ?? null,
     source_ip:
       c.req.header('cf-connecting-ip') ??
@@ -108,21 +137,34 @@ async function handleIngest(c: any) {
   };
 
   const maxEvents = Number.parseInt(c.env.MAX_EVENTS_PER_ENDPOINT ?? '500', 10) || 500;
-  await insertEvent(c.env.DB, event, maxEvents);
+  // Never let a storage failure turn into a 500 for the webhook sender:
+  // log it and still answer with the endpoint's configured response.
+  let stored = true;
+  try {
+    await insertEvent(c.env.DB, event, maxEvents);
+  } catch (err) {
+    stored = false;
+    console.error(
+      `[ingest] failed to store event for /h/${slug} (${rawBuffer.byteLength} B):`,
+      err instanceof Error ? err.message : err
+    );
+  }
 
-  const stub = getHubStub(c.env, endpoint.id);
-  const notifyPromise = stub
-    .fetch('https://hub/notify-event', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ event }),
-    })
-    .catch(() => {});
+  if (stored) {
+    const stub = getHubStub(c.env, endpoint.id);
+    const notifyPromise = stub
+      .fetch('https://hub/notify-event', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ event }),
+      })
+      .catch(() => {});
 
-  if (c.executionCtx?.waitUntil) {
-    c.executionCtx.waitUntil(notifyPromise);
-  } else {
-    await notifyPromise;
+    if (c.executionCtx?.waitUntil) {
+      c.executionCtx.waitUntil(notifyPromise);
+    } else {
+      await notifyPromise;
+    }
   }
 
   if (endpoint.response_delay_ms > 0) {
@@ -138,7 +180,11 @@ async function handleIngest(c: any) {
   } catch {
     respHeaders.set('content-type', 'application/json');
   }
-  respHeaders.set('x-hookbox-event-id', event.id);
+  if (stored) {
+    respHeaders.set('x-hookbox-event-id', event.id);
+  } else {
+    respHeaders.set('x-hookbox-stored', 'false');
+  }
 
   return new Response(endpoint.response_body, {
     status: endpoint.response_status,
@@ -151,17 +197,29 @@ app.all('/h/:slug/*', handleIngest);
 
 // ---------- Auth Endpoints ----------
 app.get('/api/auth/status', (c) => {
+  const mode = getAuthMode(c.req.raw, c.env);
+  if (mode === 'misconfigured') {
+    return c.json({
+      authRequired: true,
+      authenticated: false,
+      misconfigured: true,
+      error: MISCONFIGURED_ERROR,
+    });
+  }
   const cookieToken = getCookie(c, COOKIE_NAME);
-  const authRequired = Boolean(c.env.ADMIN_TOKEN?.trim());
   const authenticated = isAuthorized(c.req.raw, c.env, cookieToken);
-  return c.json({ authRequired, authenticated });
+  return c.json({ authRequired: mode === 'token', authenticated, misconfigured: false });
 });
 
 app.post('/api/auth/login', async (c) => {
-  const expected = c.env.ADMIN_TOKEN?.trim();
-  if (!expected) {
+  const mode = getAuthMode(c.req.raw, c.env);
+  if (mode === 'misconfigured') {
+    return c.json({ error: MISCONFIGURED_ERROR }, 503);
+  }
+  if (mode === 'open-local') {
     return c.json({ ok: true, authRequired: false });
   }
+  const expected = c.env.ADMIN_TOKEN!.trim();
   const body = (await c.req.json().catch(() => ({}))) as { token?: string };
   if (!body.token || !timingSafeEqual(body.token.trim(), expected)) {
     return c.json({ error: 'Invalid admin token' }, 401);
@@ -187,6 +245,9 @@ app.use('/api/*', async (c, next) => {
   if (c.req.path.startsWith('/api/auth/')) {
     return next();
   }
+  if (getAuthMode(c.req.raw, c.env) === 'misconfigured') {
+    return c.json({ error: MISCONFIGURED_ERROR }, 503);
+  }
   const cookieToken = getCookie(c, COOKIE_NAME);
   if (!isAuthorized(c.req.raw, c.env, cookieToken)) {
     return c.json({ error: 'Unauthorized' }, 401);
@@ -195,6 +256,9 @@ app.use('/api/*', async (c, next) => {
 });
 
 app.use('/ws/*', async (c, next) => {
+  if (getAuthMode(c.req.raw, c.env) === 'misconfigured') {
+    return c.json({ error: MISCONFIGURED_ERROR }, 503);
+  }
   const cookieToken = getCookie(c, COOKIE_NAME);
   if (!isAuthorized(c.req.raw, c.env, cookieToken)) {
     return c.json({ error: 'Unauthorized' }, 401);
@@ -359,9 +423,21 @@ app.post('/api/events/:id/replay', async (c) => {
     body.headers ?? (JSON.parse(event.headers) as Record<string, string>)
   );
 
+  const usingEditedBody = body.useRawBody === false && typeof body.bodyText === 'string';
+  if (event.body_truncated && !usingEditedBody) {
+    return c.json(
+      {
+        error:
+          `This event's body (${event.body_size} bytes) was larger than MAX_BODY_BYTES and only ` +
+          'partly stored, so it cannot be replayed as received. Edit the payload to replay a custom body.',
+      },
+      422
+    );
+  }
+
   let bodyBase64 = event.body_base64;
-  if (body.useRawBody === false && typeof body.bodyText === 'string') {
-    const encoded = new TextEncoder().encode(body.bodyText);
+  if (usingEditedBody) {
+    const encoded = new TextEncoder().encode(body.bodyText!);
     bodyBase64 = arrayBufferToBase64(encoded);
   }
 
