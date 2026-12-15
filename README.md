@@ -132,6 +132,14 @@ The token is sent as an `Authorization` header, never in the URL. Pass it throug
 - Add `--no-forward` if you only want manual replays from the dashboard instead of automatic live forwarding.
 - If several relays are connected to one endpoint, only the **most recently connected** relay with auto-forward on forwards live events, so localhost never gets duplicates. The others just log what arrives.
 
+### Checking a webhook's signature
+
+An event's **Signature** tab checks the provider's signature against the stored raw body. It picks the provider from the event's headers: Stripe, GitHub, Shopify, Slack, Standard Webhooks / Svix (Clerk, Resend and others), Paystack or Monnify. For anything else, **Other** checks an HMAC-SHA256 or HMAC-SHA512 of the body against the header you choose. Paste the signing secret and click **Check**. It shows the received and expected signatures side by side, and a hint for the usual mistakes, such as using an API key instead of the signing secret.
+
+The check runs in your browser with WebCrypto. The secret is never sent to the Worker or saved, and is forgotten when you reload the page. Truncated events can't be checked, because part of the body is missing. Monnify doesn't sign sandbox webhooks, so only live Monnify events can be checked. Choosing Monnify on a sandbox event says so.
+
+If a Stripe, Slack or Standard Webhooks event was signed more than 5 minutes ago, the tab warns you: their libraries reject old timestamps by default. A replay of it to code that uses those libraries fails even when the signature matches.
+
 ### Replaying one event from the terminal
 
 Each event in the dashboard has two copy buttons:
@@ -192,6 +200,7 @@ The CLI relay's tests run on Node in a separate vitest project. Its logic lives 
 
 - `test/cli/lib.test.ts`: argument parsing, allowed replay origins (including LAN targets, other ports, non-http schemes and redirects), the startup token and slug check, and auto-forward and replay sent to a real local HTTP server.
 - `test/cli/relay-process.test.ts`: runs the real CLI as a child process and checks its exit codes and messages for `--help`, bad arguments, a wrong token and an unknown slug, plus `replay <event-id>` end to end.
+- `test/cli/signatures.test.ts`: runs the exact signature-check code the dashboard inlines (`src/signatures.ts`) against signatures computed independently with `node:crypto`, for every provider, with right and wrong secrets and changed bodies.
 - `test/cli/curl.test.ts`: runs the generated curl commands through `sh` and `curl` against a local server and checks it receives the exact bytes, including quotes, `$`, backticks, non-ASCII text, CRLF and binary bodies.
 
 Run one side with `npx vitest run --project worker` or `--project cli`.

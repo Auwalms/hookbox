@@ -9,6 +9,7 @@ When you update a self-hosted instance, read every entry since your version. Mig
 ### Features
 
 - **Copy as cURL** on each event: a `curl` command that resends the exact bytes and signature headers to the replay target.
+- **Signature tab** on each event: checks Stripe, GitHub, Shopify, Slack, Standard Webhooks / Svix, Paystack, Monnify or a generic HMAC signature in the browser. The secret never leaves the page.
 - **`npm run relay -- replay <event-id>`** replays one stored event to your local server from the terminal. **Copy replay command** in the dashboard fills it in.
 
 ## [0.1.0] - 2026-12-15

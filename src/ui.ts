@@ -1,3 +1,5 @@
+import { SIGNATURE_VERIFIER_JS } from './signatures';
+
 export function renderDashboardHtml(): string {
   return `<!DOCTYPE html>
 <html lang="en">
@@ -342,6 +344,7 @@ export function renderDashboardHtml(): string {
                 <button class="tab active" data-tab="body">Body</button>
                 <button class="tab" data-tab="headers">Headers</button>
                 <button class="tab" data-tab="query">Query</button>
+                <button class="tab" data-tab="signature">Signature</button>
                 <button class="tab" data-tab="replays">Replays <span id="replayCountBadge" class="badge" style="margin-left:4px">0</span></button>
               </div>
               <div id="tabContent" class="tab-content"></div>
@@ -396,6 +399,7 @@ export function renderDashboardHtml(): string {
   <div id="toast" class="toast"></div>
 
   <script>
+${SIGNATURE_VERIFIER_JS}
     const state = {
       authRequired: false,
       endpoints: [],
@@ -411,6 +415,9 @@ export function renderDashboardHtml(): string {
       wsRetry: null,
       modalMode: 'create',
       editingPayload: false,
+      // Signature tab. Secrets live only in this object (memory), keyed by
+      // endpoint and provider: never sent to the Worker, never saved.
+      sig: { eventId: null, provider: 'generic', genericHeader: '', genericHash: 'SHA-256', secrets: {}, result: null, checking: false },
     };
 
     const $ = (id) => document.getElementById(id);
@@ -728,6 +735,8 @@ export function renderDashboardHtml(): string {
             .join('');
           container.innerHTML = '<table class="kv">' + rows + '</table>';
         }
+      } else if (state.activeTab === 'signature') {
+        renderSignatureTab(container, ev);
       } else if (state.activeTab === 'replays') {
         if (state.replays.length === 0) {
           container.innerHTML = '<div style="color:var(--muted)">No replays recorded for this event yet.</div>';
@@ -752,6 +761,94 @@ export function renderDashboardHtml(): string {
           }).join('');
         }
       }
+    }
+
+    function renderSignatureTab(container, ev) {
+      const headers = JSON.parse(ev.headers || '{}');
+      const sig = state.sig;
+      if (sig.eventId !== ev.id) {
+        sig.eventId = ev.id;
+        sig.provider = HookboxSignatures.detectProvider(headers);
+        sig.genericHeader = HookboxSignatures.signatureHeaderCandidates(headers)[0] || '';
+        sig.result = null;
+      }
+      const secretKey = state.selectedSlug + ':' + sig.provider;
+      const option = (value, label, selected) =>
+        '<option value="' + escapeHtml(value) + '"' + (selected ? ' selected' : '') + '>' + escapeHtml(label) + '</option>';
+
+      const providerOptions = HookboxSignatures.PROVIDERS.map((p) => option(p.id, p.label, p.id === sig.provider)).join('');
+      const candidates = HookboxSignatures.signatureHeaderCandidates(headers);
+      const headerNames = candidates.concat(Object.keys(headers).filter((h) => !candidates.includes(h)));
+      const genericFields = sig.provider !== 'generic' ? '' :
+        '<select id="sigHeader">' + option('', 'Signature header...', !sig.genericHeader) +
+          headerNames.map((h) => option(h, h, h === sig.genericHeader)).join('') + '</select>' +
+        '<select id="sigHash">' + option('SHA-256', 'HMAC-SHA256', sig.genericHash === 'SHA-256') +
+          option('SHA-512', 'HMAC-SHA512', sig.genericHash === 'SHA-512') + '</select>';
+
+      let resultHtml = '';
+      const r = sig.result;
+      if (sig.checking) {
+        resultHtml = '<div style="color:var(--muted)">Checking...</div>';
+      } else if (r) {
+        const badge = r.status === 'match' ? '<span class="badge green">✓ Signature matches</span>'
+          : r.status === 'mismatch' ? '<span class="badge red">✗ No match</span>'
+          : '<span class="badge amber">Can\\'t check</span>';
+        resultHtml = '<div style="display:flex;flex-direction:column;gap:8px">' +
+          '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">' + badge +
+            (r.status === 'match' ? '' : '<span>' + escapeHtml(r.message) + '</span>') + '</div>' +
+          (r.expected ? '<table class="kv"><tr><th>Received</th><td><code>' + escapeHtml(r.received) + '</code></td></tr>' +
+            '<tr><th>Expected</th><td><code>' + escapeHtml(r.expected) + '</code></td></tr></table>' : '') +
+          (r.staleForReplay ? '<div style="color:var(--amber);font-size:12px">Signed at ' + escapeHtml(fmtTime(r.signedAt)) +
+            ', more than 5 minutes ago. Stripe, Slack and Standard Webhooks libraries reject old timestamps by default, ' +
+            'so replaying this event to code that uses them fails even though the signature is valid. ' +
+            'Turn off the timestamp tolerance in development, or send a new event from the provider.</div>' : '') +
+          '</div>';
+      }
+
+      container.innerHTML =
+        '<div style="display:flex;flex-direction:column;gap:10px">' +
+          '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' +
+            '<select id="sigProvider">' + providerOptions + '</select>' + genericFields +
+            '<input id="sigSecret" type="password" autocomplete="off" spellcheck="false" placeholder="Signing secret" ' +
+              'style="flex:1;min-width:200px;font-family:var(--mono);font-size:12px" value="' + escapeHtml(sig.secrets[secretKey] || '') + '" />' +
+            '<button id="sigCheckBtn" class="primary sm">Check</button>' +
+          '</div>' +
+          '<div style="font-size:11px;color:var(--muted)">The check runs in this browser against the stored raw body. ' +
+            'The secret is never sent to Hookbox or saved, and is forgotten when you reload the page.</div>' +
+          resultHtml +
+        '</div>';
+
+      $('sigProvider').onchange = (e) => {
+        sig.provider = e.target.value;
+        sig.result = null;
+        renderEventDetail();
+      };
+      if ($('sigHeader')) $('sigHeader').onchange = (e) => { sig.genericHeader = e.target.value; sig.result = null; };
+      if ($('sigHash')) $('sigHash').onchange = (e) => { sig.genericHash = e.target.value; sig.result = null; };
+      $('sigSecret').oninput = (e) => { sig.secrets[secretKey] = e.target.value; };
+      $('sigSecret').onkeydown = (e) => { if (e.key === 'Enter') $('sigCheckBtn').click(); };
+      $('sigCheckBtn').onclick = async () => {
+        const eventId = ev.id;
+        sig.checking = true;
+        renderEventDetail();
+        let result;
+        try {
+          result = await HookboxSignatures.verifySignature({
+            provider: sig.provider,
+            secret: sig.secrets[secretKey] || '',
+            headers,
+            bodyBase64: ev.body_base64,
+            truncated: Boolean(ev.body_truncated),
+            genericHeader: sig.genericHeader,
+            genericHash: sig.genericHash,
+          });
+        } catch (err) {
+          result = { status: 'unavailable', message: err.message };
+        }
+        sig.checking = false;
+        if (sig.eventId === eventId) sig.result = result;
+        if (state.activeTab === 'signature') renderEventDetail();
+      };
     }
 
     function connectWs(slug) {
