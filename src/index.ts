@@ -7,6 +7,8 @@ import {
   decodeTextPreview,
   deleteEndpoint,
   deleteEvent,
+  deleteEventsReceivedBefore,
+  getDatabaseSizeBytes,
   getEndpoint,
   getEvent,
   insertEvent,
@@ -19,6 +21,7 @@ import {
 import { EndpointHub } from './hub';
 import type { Env } from './env';
 import { buildTargetUrl, sanitizeForwardHeaders } from './forwarding';
+import { readLimits } from './limits';
 import { executeServerReplay } from './replay';
 import { renderDashboardHtml } from './ui';
 import type { EventRecord, RelayReplayResponse, RelayStatusPayload, ReplayRecord } from './types';
@@ -43,7 +46,6 @@ function timingSafeEqual(a: string, b: string): boolean {
 }
 
 const LOCAL_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]']);
-const DEFAULT_MAX_BODY_BYTES = 512 * 1024;
 
 /**
  * 'token'         ADMIN_TOKEN is set; requests must present it.
@@ -147,8 +149,8 @@ async function handleIngest(c: any) {
   // D1 rows are capped at ~2 MB and base64 adds a third, so store at most
   // MAX_BODY_BYTES of the body. Truncated events are flagged and cannot be
   // replayed with their raw body (signatures would not verify anyway).
-  const maxBodyBytes =
-    Number.parseInt(c.env.MAX_BODY_BYTES ?? '', 10) || DEFAULT_MAX_BODY_BYTES;
+  const limits = readLimits(c.env);
+  const maxBodyBytes = limits.maxBodyBytes;
   const rawBuffer: ArrayBuffer = await c.req.raw.arrayBuffer();
   const truncated = rawBuffer.byteLength > maxBodyBytes;
   const storedBuffer = truncated ? rawBuffer.slice(0, maxBodyBytes) : rawBuffer;
@@ -174,7 +176,7 @@ async function handleIngest(c: any) {
     received_at: new Date().toISOString(),
   };
 
-  const maxEvents = Number.parseInt(c.env.MAX_EVENTS_PER_ENDPOINT ?? '500', 10) || 500;
+  const maxEvents = limits.maxEventsPerEndpoint;
   // Never let a storage failure turn into a 500 for the webhook sender:
   // log it and still answer with the endpoint's configured response.
   let stored = true;
@@ -390,6 +392,15 @@ app.delete('/api/endpoints/:slug', async (c) => {
   return c.json({ ok: true });
 });
 
+// ---------- Storage ----------
+// Database size against the free-plan limit, plus the limits keeping it in
+// check. One trivial D1 read; the dashboard calls it on load and refresh.
+app.get('/api/storage', async (c) => {
+  const limits = readLimits(c.env);
+  const usedBytes = await getDatabaseSizeBytes(c.env.DB);
+  return c.json({ usedBytes, ...limits });
+});
+
 // ---------- Events & Replays ----------
 app.get('/api/endpoints/:slug/events', async (c) => {
   const slug = c.req.param('slug');
@@ -545,5 +556,28 @@ app.post('/api/events/:id/replay', async (c) => {
   return c.json({ replay });
 });
 
+// ---------- Retention (daily cron) ----------
+/**
+ * Deletes events older than EVENT_RETENTION_DAYS (replays cascade).
+ * Cron triggers are free; each deleted row counts as one D1 write, which is
+ * at most the number of events stored, so it can't blow the write quota.
+ */
+export async function runRetention(env: Env, now: Date = new Date()): Promise<number> {
+  const { retentionDays } = readLimits(env);
+  if (retentionDays === 0) return 0;
+  const cutoff = new Date(now.getTime() - retentionDays * 24 * 60 * 60 * 1000).toISOString();
+  return deleteEventsReceivedBefore(env.DB, cutoff);
+}
+
 export { EndpointHub };
-export default app;
+export default {
+  fetch: app.fetch,
+  async scheduled(_controller, env, ctx) {
+    ctx.waitUntil(
+      runRetention(env).then(
+        (deleted) => console.log(`[retention] deleted ${deleted} expired event(s)`),
+        (err) => console.error('[retention] failed:', err instanceof Error ? err.message : err)
+      )
+    );
+  },
+} satisfies ExportedHandler<Env>;

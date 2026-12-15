@@ -59,9 +59,30 @@ The token is sent as an `Authorization` header, never in the URL. Pass it throug
 
 ## Limits
 
-- **Body size:** bodies over `MAX_BODY_BYTES` (default 512 KB, set in `wrangler.jsonc`) are stored truncated and flagged. The sender still gets the endpoint's configured response. A truncated event can't be replayed or auto-forwarded with its raw body, but you can replay it with an edited payload.
-- **Storage failures** never turn into a `500` for the sender: the endpoint's configured response is still returned, with `x-hookbox-stored: false` in place of `x-hookbox-event-id`.
-- **Retention:** each endpoint keeps the newest `MAX_EVENTS_PER_ENDPOINT` events (default 500).
+The defaults are sized for the **Cloudflare free plan**, where a D1 database can hold at most **500 MB**. All of them are `vars` in `wrangler.jsonc`, with defaults in `src/limits.ts`.
+
+| Var | Default | What it does |
+| --- | --- | --- |
+| `MAX_BODY_BYTES` | `262144` (256 KB) | Larger bodies are stored truncated and flagged. The sender still gets the endpoint's configured response. A truncated event can't be replayed or auto-forwarded with its raw body, but you can replay it with an edited payload. |
+| `MAX_EVENTS_PER_ENDPOINT` | `200` | Each endpoint keeps only its newest N events. |
+| `EVENT_RETENTION_DAYS` | `7` | A daily cron (03:17 UTC) deletes older events and their replays. `0` keeps them forever. |
+| `STORAGE_LIMIT_MB` | `500` | Only sets the full mark of the dashboard's storage gauge. |
+
+The worst case is about 70 MB per endpoint (200 events × a 256 KB body stored as base64 plus a text preview). In practice webhooks are a few KB, so the database rarely gets close. The **storage gauge** at the bottom of the sidebar shows the database size against the limit, turning amber at 70% and red at 90%. It updates whenever the endpoint list reloads and never polls.
+
+- **Storage failures** never turn into a `500` for the sender: the endpoint's configured response is still returned, with `x-hookbox-stored: false` in place of `x-hookbox-event-id`. If the database fills up, events silently stop being stored, which is what the gauge is there to warn about.
+- **Cron triggers** are free (up to 5 per account on the free plan). Each deleted row counts as one D1 write.
+
+### Checking the free-plan CPU limit
+
+Free Workers get **10 ms of CPU per request**, and encoding large bodies costs CPU. `wrangler dev` doesn't enforce the limit, so after deploying, run:
+
+```bash
+npx wrangler login   # once, so the script can tail your Worker
+HOOKBOX_TOKEN=YOUR_ADMIN_TOKEN npm run cpu-check -- --url https://hookbox.<your-subdomain>.workers.dev
+```
+
+The script creates a temporary endpoint and starts `wrangler tail`. It then sends JSON payloads of 1, 64, 128, 256 and 512 KB (3 of each), prints whether Cloudflare reported each request as `ok` or `exceededCpu`, and deletes the endpoint. It uses about 20 Worker requests. If any size fails, it tells you which `MAX_BODY_BYTES` to set. Options: `--sizes 1,32,64`, `--repeats 5`, `--worker <name>`, and `--no-tail`, which only checks that each request was answered.
 
 ## Testing
 

@@ -6,10 +6,21 @@
   // so local dev and tests run the same runtime behaviour as production.
   "compatibility_date": "2026-12-08",
   "compatibility_flags": ["nodejs_compat"],
+  // Sized for the free plan's 500 MB D1 database; see src/limits.ts.
   "vars": {
-    "MAX_EVENTS_PER_ENDPOINT": "500",
-    // Bodies larger than this are stored truncated (D1 rows max out at ~2 MB).
-    "MAX_BODY_BYTES": "524288"
+    // Each endpoint keeps only its newest N events.
+    "MAX_EVENTS_PER_ENDPOINT": "200",
+    // Bodies larger than this are stored truncated and flagged.
+    "MAX_BODY_BYTES": "262144",
+    // The daily cron deletes events older than this. "0" keeps them forever.
+    "EVENT_RETENTION_DAYS": "7",
+    // Only drives the dashboard's storage gauge (free-plan D1 limit).
+    "STORAGE_LIMIT_MB": "500"
+  },
+  // Daily retention run at 03:17 UTC (off the hour, when cron load is lower).
+  // Cron triggers are free on the free plan (up to 5 per account).
+  "triggers": {
+    "crons": ["17 3 * * *"]
   },
   "d1_databases": [
     {

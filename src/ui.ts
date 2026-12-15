@@ -64,6 +64,13 @@ export function renderDashboardHtml(): string {
     .sidebar-actions { padding: 10px 12px; border-bottom: 1px solid var(--border); }
     .sidebar-actions button { width: 100%; justify-content: center; }
     .endpoint-list { flex: 1; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 4px; }
+    .storage { padding: 10px 14px 12px; border-top: 1px solid var(--border); font-size: 11px; color: var(--muted); cursor: default; }
+    .storage .row { display: flex; justify-content: space-between; margin-bottom: 5px; }
+    .storage .bar { height: 4px; border-radius: 2px; background: #1c2436; overflow: hidden; }
+    .storage .fill { height: 100%; width: 0; background: #34d399; transition: width .3s; }
+    .storage.amber .fill { background: #fbbf24; }
+    .storage.red .fill { background: #f87171; }
+    .storage.red .row span:last-child { color: #f87171; }
     .endpoint-item {
       padding: 9px 10px; border-radius: 6px; cursor: pointer;
       border: 1px solid transparent; display: flex; flex-direction: column; gap: 3px;
@@ -233,6 +240,10 @@ export function renderDashboardHtml(): string {
         <button id="newEndpointBtn" class="primary">+ New Permanent Endpoint</button>
       </div>
       <div id="endpointList" class="endpoint-list"></div>
+      <div id="storage" class="storage" style="display:none">
+        <div class="row"><span>Storage</span><span id="storageText"></span></div>
+        <div class="bar"><div id="storageFill" class="fill"></div></div>
+      </div>
     </aside>
 
     <main class="main">
@@ -475,7 +486,33 @@ export function renderDashboardHtml(): string {
       await loadEndpoints();
     }
 
+    // Refreshed whenever the endpoint list reloads (boot, create, clear, delete),
+    // never on a timer, so an open tab costs no extra Worker requests.
+    async function loadStorage() {
+      try {
+        const s = await api('/api/storage');
+        if (typeof s.usedBytes !== 'number') return;
+        const pct = Math.min(100, (s.usedBytes / s.storageLimitBytes) * 100);
+        const el = $('storage');
+        el.style.display = 'block';
+        el.className = 'storage' + (pct >= 90 ? ' red' : pct >= 70 ? ' amber' : '');
+        $('storageText').textContent =
+          fmtBytes(s.usedBytes) + ' / ' + Math.round(s.storageLimitBytes / 1e6) + ' MB';
+        $('storageFill').style.width = pct.toFixed(1) + '%';
+        el.title =
+          'D1 database size. Each endpoint keeps its newest ' + s.maxEventsPerEndpoint +
+          ' events; bodies over ' + fmtBytes(s.maxBodyBytes) + ' are truncated; ' +
+          (s.retentionDays > 0
+            ? 'events older than ' + s.retentionDays + ' days are deleted daily.'
+            : 'events are kept until deleted.') +
+          (pct >= 90 ? ' Nearly full: new events will stop being stored. Clear events or lower the limits.' : '');
+      } catch {
+        // Gauge is informational; never block the dashboard on it.
+      }
+    }
+
     async function loadEndpoints() {
+      loadStorage();
       const { endpoints } = await api('/api/endpoints');
       state.endpoints = endpoints;
       renderEndpoints();

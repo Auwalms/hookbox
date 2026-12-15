@@ -13,6 +13,7 @@
     "db:migrate:local": "wrangler d1 migrations apply hookbox-db --local",
     "db:migrate:remote": "wrangler d1 migrations apply hookbox-db --remote",
     "relay": "tsx cli/relay.ts",
+    "cpu-check": "tsx scripts/cpu-check.ts",
     "test": "vitest run"
   },
   "dependencies": {

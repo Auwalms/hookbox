@@ -280,6 +280,22 @@ export async function clearEndpointEvents(db: D1Database, endpointId: string): P
   return res.meta?.changes ?? 0;
 }
 
+/** Deletes events received before `cutoffIso` (their replays cascade). Returns rows deleted. */
+export async function deleteEventsReceivedBefore(db: D1Database, cutoffIso: string): Promise<number> {
+  const res = await db.prepare('DELETE FROM events WHERE received_at < ?').bind(cutoffIso).run();
+  return res.meta?.changes ?? 0;
+}
+
+/**
+ * Current database size in bytes. D1 reports it in every query's metadata
+ * (`size_after`), so this costs one trivial read and no extra table.
+ */
+export async function getDatabaseSizeBytes(db: D1Database): Promise<number | null> {
+  const res = await db.prepare('SELECT 1').run();
+  const size = (res.meta as { size_after?: number } | undefined)?.size_after;
+  return typeof size === 'number' ? size : null;
+}
+
 export async function insertReplay(db: D1Database, replay: ReplayRecord): Promise<void> {
   await db
     .prepare(
