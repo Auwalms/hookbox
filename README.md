@@ -2,6 +2,8 @@
 
 A personal, permanent webhook listener, inspector, and replayer built on **Cloudflare Workers + D1 + Durable Objects**, with a **localhost CLI relay** and optional **Cloudflare Quick Tunnel** browser URL support.
 
+Hookbox is **self-hosted**: there's no shared service. You deploy your own instance to your own Cloudflare account, and it fits within the free plan. Each instance is single-user and locked behind your own admin token. See [Self-hosting](#self-hosting-on-cloudflare).
+
 ## Features
 - **Permanent Webhook URLs:** Create named or random endpoints (`/h/<slug>` and `/h/<slug>/*`) with custom HTTP response status, headers, body, and simulated delay.
 - **Exact Raw Payload Capture:** Stores raw request bytes (base64) alongside headers, query params, and metadata so HMAC signatures (Stripe, GitHub, Twilio, etc.) remain valid on replay.
@@ -9,6 +11,75 @@ A personal, permanent webhook listener, inspector, and replayer built on **Cloud
 - **Two Ways to Replay:**
   1. **Direct / Browser Tunnel URL:** Replay directly from the Cloudflare Worker to any staging URL or `https://*.trycloudflare.com` quick tunnel URL.
   2. **Localhost CLI Relay:** Connect your laptop to the Worker over an outbound WebSocket to auto-forward live webhooks or trigger on-demand replays straight to `http://localhost:PORT` without opening inbound ports.
+
+## Self-hosting on Cloudflare
+
+You need a Cloudflare account (the free plan is enough), Node 22.19 or newer, and Git. A deploy creates three things in **your** account: a Worker called `hookbox`, a D1 database called `hookbox-db`, and a Durable Object for live updates. Nothing in this repo is tied to anyone else's account.
+
+### First deploy
+
+1. **Clone and install.**
+   ```bash
+   git clone https://github.com/Auwalms/hookbox.git
+   cd hookbox
+   npm ci
+   ```
+2. **Log in to Cloudflare.** This opens a browser to authorize Wrangler for your account.
+   ```bash
+   npx wrangler login
+   ```
+3. **Create the database.** If Wrangler asks whether to add the database to your config, answer **No**: `wrangler.jsonc` already has the binding, and Wrangler finds the database by name.
+   ```bash
+   npx wrangler d1 create hookbox-db
+   ```
+4. **Deploy.** This applies the database migrations (confirm with `y`), then deploys the Worker. It prints your URL, `https://hookbox.<your-subdomain>.workers.dev`.
+   ```bash
+   npm run deploy
+   ```
+   Wrangler may write your database's ID into `wrangler.jsonc`. It isn't needed, and it would break deploys for anyone who forks your copy, so discard it:
+   ```bash
+   git restore wrangler.jsonc
+   ```
+5. **Set your admin token.** Until you do, the dashboard and API refuse all access with `503`. Generate a long random token and save it in your password manager:
+   ```bash
+   openssl rand -base64 32
+   npx wrangler secret put ADMIN_TOKEN    # paste the token when prompted
+   ```
+   This takes effect immediately, with no redeploy.
+6. **Check it.**
+   ```bash
+   curl -s -o /dev/null -w "%{http_code}\n" https://hookbox.<your-subdomain>.workers.dev/api/endpoints   # 401: locked
+   ```
+   Open the URL in a browser, sign in with the token, and create an endpoint. Your webhook URL is `https://hookbox.<your-subdomain>.workers.dev/h/<slug>`.
+7. **Optional: check the CPU limit.** Run `npm run cpu-check` as described in [Checking the free-plan CPU limit](#checking-the-free-plan-cpu-limit).
+
+### Updating
+
+```bash
+git pull
+npm ci
+npm run deploy           # applies new migrations first, then deploys
+git restore wrangler.jsonc
+```
+
+Your data, token and URL carry over. The migrations so far only add to the schema. Any future migration that changes existing data will say so in its release notes.
+
+### Keeping your instance private
+
+Each instance has exactly one user: whoever holds its `ADMIN_TOKEN`.
+
+- **Everything except webhook ingest requires the token.** That covers the dashboard data, API, WebSockets and relay. Without `ADMIN_TOKEN` set, a deployed instance refuses all access instead of running open. The page at `/` is just the sign-in screen and shows no data.
+- **Webhook URLs are public by design,** because senders must be able to reach them. Anyone who knows a slug can post events to it, but can't read anything back. Leave the slug empty when creating an endpoint to get a random, unguessable one, and avoid guessable names like `stripe-test`.
+- **Keep the token out of shell history and files.** Give it to the relay through `HOOKBOX_TOKEN`, not `--token`. Never put it in `wrangler.jsonc` or commit `.dev.vars`; both are covered by `.gitignore` and the repo's own tests.
+- **Rotate the token** by running `npx wrangler secret put ADMIN_TOKEN` again with a new value. Every signed-in session is logged out immediately.
+- **The free plan can't bill you.** If someone floods your webhook URLs, requests start failing once the free daily limits are reached; nothing is charged. The per-endpoint caps and the storage gauge (see [Limits](#limits)) keep the database from filling up.
+
+### Removing it
+
+```bash
+npx wrangler delete hookbox        # the Worker
+npx wrangler d1 delete hookbox-db  # the database and all captured events
+```
 
 ## Local Development
 
@@ -108,26 +179,6 @@ Run one side with `npx vitest run --project worker` or `--project cli`.
 
 **CI:** `.github/workflows/ci.yml` runs typecheck, tests and a `wrangler deploy --dry-run` build on Node 22 and 24, for every push to `main` and every pull request. It needs no Cloudflare account or secrets.
 
-## Deploy to Cloudflare Workers (Permanent URL)
+## License
 
-1. Log in to Cloudflare:
-   ```bash
-   npx wrangler login
-   ```
-2. Create the D1 database and paste the returned `database_id` into `wrangler.jsonc`:
-   ```bash
-   npx wrangler d1 create hookbox-db
-   ```
-3. Apply migrations to the remote D1 database:
-   ```bash
-   npm run db:migrate:remote
-   ```
-4. Set your dashboard/CLI admin token (**required**: without it, the deployed dashboard, API and WebSockets return `503` and refuse access; only `localhost` runs without a token):
-   ```bash
-   npx wrangler secret put ADMIN_TOKEN
-   ```
-5. Deploy:
-   ```bash
-   npm run deploy
-   ```
-   Your permanent webhook URLs will be live at `https://hookbox.<your-subdomain>.workers.dev/h/<slug>` (or bind a custom domain in Cloudflare Dashboard -> Workers & Pages -> Triggers).
+[MIT](LICENSE). You may use, modify and self-host Hookbox freely, including commercially, as long as the copyright notice stays with the code.

@@ -24,7 +24,7 @@ export default defineConfig({
         test: {
           name: 'worker',
           include: ['test/**/*.test.ts'],
-          exclude: ['test/cli/**'],
+          exclude: ['test/cli/**', 'test/repo/**'],
           setupFiles: ['./test/setup.ts'],
         },
       },
@@ -32,7 +32,7 @@ export default defineConfig({
         // The CLI relay runs on Node, so its tests do too.
         test: {
           name: 'cli',
-          include: ['test/cli/**/*.test.ts'],
+          include: ['test/cli/**/*.test.ts', 'test/repo/**/*.test.ts'],
           environment: 'node',
         },
       },

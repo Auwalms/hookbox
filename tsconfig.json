@@ -15,5 +15,5 @@
     "resolveJsonModule": true
   },
   "include": ["src/**/*.ts", "test/**/*.ts"],
-  "exclude": ["test/cli/**"]
+  "exclude": ["test/cli/**", "test/repo/**"]
 }

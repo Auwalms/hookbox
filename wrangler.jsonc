@@ -22,14 +22,19 @@
   "triggers": {
     "crons": ["17 3 * * *"]
   },
+  // No database_id on purpose: Wrangler finds the database in *your* account
+  // by name, so a fresh clone deploys without editing this file. If a deploy
+  // writes a database_id in here, discard that change (`git restore
+  // wrangler.jsonc`); a committed ID would break deploys for everyone else.
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "hookbox-db",
-      "database_id": "REPLACE_WITH_YOUR_D1_DATABASE_ID",
       "migrations_dir": "migrations"
     }
   ],
+  // Serve only the one production URL: no per-version preview URLs.
+  "preview_urls": false,
   "durable_objects": {
     "bindings": [
       {

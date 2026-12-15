@@ -2,13 +2,14 @@
   "name": "hookbox",
   "version": "1.0.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "engines": {
     "node": ">=22.19.0"
   },
   "scripts": {
     "dev": "wrangler dev",
-    "deploy": "wrangler deploy",
+    "deploy": "wrangler d1 migrations apply hookbox-db --remote && wrangler deploy",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.cli.json",
     "db:migrate:local": "wrangler d1 migrations apply hookbox-db --local",
     "db:migrate:remote": "wrangler d1 migrations apply hookbox-db --remote",
