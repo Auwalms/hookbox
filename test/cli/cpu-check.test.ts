@@ -23,8 +23,19 @@ const tailEvent = (probe: string, outcome = 'ok', extra: object = {}) => ({
 });
 
 describe('parseOptions', () => {
+  it('accepts the URL without --url, which is also what npm passes when the `--` is left out', () => {
+    // `npm run cpu-check --url https://h.dev` reaches the script as just ['https://h.dev'].
+    expect(parseOptions(['https://h.dev'], {}).url).toBe('https://h.dev');
+    expect(parseOptions(['https://h.dev', '--repeats', '2'], {})).toMatchObject({ url: 'https://h.dev', repeats: 2 });
+  });
+
+  it('explains the `--` separator when no URL arrives', () => {
+    expect(() => parseOptions([], {})).toThrow(/npm run cpu-check -- --url/);
+    expect(() => parseOptions([], {})).toThrow(/Unknown cli config/);
+  });
+
   it('requires a URL and reads defaults', () => {
-    expect(() => parseOptions([], {})).toThrow(/--url/);
+    expect(() => parseOptions([], {})).toThrow(/URL is required/);
     expect(parseOptions(['--url', 'https://h.dev/'], { HOOKBOX_TOKEN: 't' })).toEqual({
       url: 'https://h.dev',
       token: 't',

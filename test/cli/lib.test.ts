@@ -130,6 +130,13 @@ describe('parseArgs', () => {
     expect(() => parseArgs(argv as string[])).toThrow(message);
   });
 
+  it('explains the `--` separator when npm swallowed the flags', () => {
+    // `npm run relay --url https://h.dev --slug demo` reaches the relay as bare values.
+    expect(() => parseArgs(['https://h.dev', 'demo'])).toThrow(/npm run relay -- --url/);
+    // A genuinely missing --slug gets no npm hint.
+    expect(() => parseArgs(['--url', 'https://h.dev'])).not.toThrow(/npm kept the flags/);
+  });
+
   it('does not treat a valueless --token as the token "true"', () => {
     expect(parseArgs(['--slug', 'd', '--token'])).toMatchObject({ token: undefined });
   });

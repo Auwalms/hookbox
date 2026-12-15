@@ -99,7 +99,19 @@ export function parseArgs(
     extraAllowedOrigins.push(origin);
   }
 
-  if (!slug) throw new CliUsageError('--slug is required (or set HOOKBOX_SLUG).', true);
+  if (!slug) {
+    // Values with no flags at all means npm swallowed the flags: the user ran
+    // `npm run relay --slug x` without the `--` separator.
+    const flagsSwallowed = argv.length > 0 && !argv.some((a) => a.startsWith('-'));
+    throw new CliUsageError(
+      '--slug is required (or set HOOKBOX_SLUG).' +
+        (flagsSwallowed
+          ? '\nIt looks like npm kept the flags for itself. Put `--` after `relay`:\n' +
+            '  npm run relay -- --url https://hookbox.<you>.workers.dev --slug <slug>'
+          : ''),
+      true
+    );
+  }
   if (!toOrigin(target)) throw new CliUsageError(`--target is not a valid URL: ${target}`);
   if (!toOrigin(url)) throw new CliUsageError(`--url is not a valid URL: ${url}`);
 

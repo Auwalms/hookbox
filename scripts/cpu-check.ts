@@ -28,9 +28,18 @@ export function parseOptions(argv: string[], env: Record<string, string | undefi
     const i = argv.indexOf(flag);
     return i >= 0 && argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[i + 1] : undefined;
   };
-  const url = (get('--url') ?? env.HOOKBOX_URL ?? '').replace(/\/$/, '');
+  // A bare URL works too, e.g. `npm run cpu-check https://…`. That is also
+  // what the script receives when npm swallows `--url` because the `--`
+  // separator was left out (npm then passes only the value through).
+  const positionalUrl = argv.find((a, i) => /^https?:\/\//.test(a) && !argv[i - 1]?.startsWith('--'));
+  const url = (get('--url') ?? positionalUrl ?? env.HOOKBOX_URL ?? '').replace(/\/$/, '');
   if (!/^https?:\/\//.test(url)) {
-    throw new Error('--url <deployed Hookbox URL> is required, e.g. https://hookbox.<you>.workers.dev');
+    throw new Error(
+      'the deployed Hookbox URL is required, e.g.\n' +
+        '  npm run cpu-check -- --url https://hookbox.<you>.workers.dev\n' +
+        'Note the `--` after `cpu-check`: without it npm keeps the flags for itself\n' +
+        '("Unknown cli config") and never passes them to this script.'
+    );
   }
   const sizesKb = (get('--sizes') ?? '1,64,128,256,512').split(',').map((s) => Number(s.trim()));
   if (sizesKb.some((n) => !Number.isFinite(n) || n <= 0)) throw new Error('--sizes must be KB values, e.g. 1,64,256');
@@ -173,10 +182,17 @@ async function main(): Promise<void> {
     fetch(`${opts.url}${path}`, { ...init, headers });
 
   const slug = `cpu-check-${Math.random().toString(36).slice(2, 8)}`;
-  const created = await apiCall('/api/endpoints', {
-    method: 'POST',
-    body: JSON.stringify({ id: slug, name: 'CPU check (temporary)' }),
-  });
+  let created: Response;
+  try {
+    created = await apiCall('/api/endpoints', {
+      method: 'POST',
+      body: JSON.stringify({ id: slug, name: 'CPU check (temporary)' }),
+    });
+  } catch (err) {
+    const cause = (err as { cause?: { message?: string } }).cause?.message ?? (err as Error).message;
+    console.error(`Could not reach ${opts.url} (${cause}). Check the URL: it is printed by \`npm run deploy\`.`);
+    process.exit(1);
+  }
   if (created.status === 401) {
     console.error('Unauthorized: set HOOKBOX_TOKEN to your ADMIN_TOKEN.');
     process.exit(1);
