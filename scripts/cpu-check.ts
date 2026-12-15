@@ -140,7 +140,18 @@ export interface Row {
   status: number | null;
   stored: boolean;
   outcomes: string[];
+  medianCpuMs?: number;
   maxCpuMs?: number;
+}
+
+/** The free plan's nominal CPU time per request. Cloudflare may let short bursts above it through. */
+export const FREE_PLAN_CPU_MS = 10;
+
+export function median(values: number[]): number | undefined {
+  if (values.length === 0) return undefined;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
 /** The plain-language conclusion printed under the table. */
@@ -162,7 +173,23 @@ export function verdict(rows: Row[], currentMaxBodyKb: number | null): string {
     );
   }
   const cap = currentMaxBodyKb ? ` (current MAX_BODY_BYTES: ${currentMaxBodyKb} KB)` : '';
-  return `✓ Every payload size stayed within the CPU limit${cap}.`;
+  const over = rows.filter((r) => r.maxCpuMs !== undefined && r.maxCpuMs > FREE_PLAN_CPU_MS);
+  if (over.length > 0) {
+    const typicalOver = rows.filter((r) => r.medianCpuMs !== undefined && r.medianCpuMs > FREE_PLAN_CPU_MS);
+    const sizes = over.map((r) => `${r.sizeKb} KB`).join(', ');
+    const advice =
+      typicalOver.length > 0
+        ? `Typical (median) CPU is over ${FREE_PLAN_CPU_MS} ms from ${Math.min(...typicalOver.map((r) => r.sizeKb))} KB up, ` +
+          'so those sizes are the ones most likely to be stopped under load. ' +
+          'Re-run with --repeats 10 to confirm before lowering MAX_BODY_BYTES.'
+        : 'The median stayed under the limit, so these look like occasional spikes (often a cold isolate). ' +
+          'Re-run with --repeats 10 to confirm.';
+    return (
+      `⚠ No request was stopped${cap}, but some went over the free plan's nominal ${FREE_PLAN_CPU_MS} ms CPU ` +
+      `(max over at: ${sizes}). ${advice}`
+    );
+  }
+  return `✓ Every payload size stayed within the free plan's ${FREE_PLAN_CPU_MS} ms CPU${cap}.`;
 }
 
 // ---------------------------------------------------------------------------
@@ -288,15 +315,19 @@ async function main(): Promise<void> {
         status: mine.every((r) => r.status === mine[0].status) ? mine[0].status : null,
         stored: mine.every((r) => r.stored),
         outcomes: infos.map((i) => i.outcome),
+        medianCpuMs: median(cpu),
         maxCpuMs: cpu.length ? Math.max(...cpu) : undefined,
       };
     });
 
-    console.log('\n  Size     HTTP  Stored  Tail outcome(s)              Max CPU');
+    const ms = (v: number | undefined) => (v !== undefined ? `${v} ms` : 'n/a');
+    console.log('\n  Size     HTTP  Stored  Tail outcome(s)              Median CPU  Max CPU');
     for (const r of rows) {
+      const missing = results.filter((x) => x.sizeKb === r.sizeKb).length - r.outcomes.length;
+      const outcomes = (r.outcomes.join(', ') || '(not seen)') + (r.outcomes.length && missing > 0 ? ` (+${missing} not seen)` : '');
       console.log(
         `  ${`${r.sizeKb} KB`.padEnd(8)} ${String(r.status ?? 'ERR').padEnd(5)} ${(r.stored ? 'yes' : 'NO').padEnd(7)} ` +
-          `${(r.outcomes.join(', ') || '(not seen)').padEnd(28)} ${r.maxCpuMs !== undefined ? `${r.maxCpuMs} ms` : 'n/a'}`
+          `${outcomes.padEnd(28)} ${ms(r.medianCpuMs).padEnd(11)} ${ms(r.maxCpuMs)}`
       );
     }
     console.log(`\n${verdict(rows, maxBodyKb)}`);

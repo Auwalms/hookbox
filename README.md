@@ -157,7 +157,7 @@ HOOKBOX_TOKEN=YOUR_ADMIN_TOKEN npm run cpu-check -- --url https://hookbox.<your-
 
 Keep the `--` after `cpu-check`, and after `relay` for the relay. npm keeps any flags before it for itself, prints `Unknown cli config "--url"`, and never passes them on. For `cpu-check` you can also pass just the URL: `npm run cpu-check https://hookbox.<your-subdomain>.workers.dev`.
 
-The script creates a temporary endpoint and starts `wrangler tail`. It then sends JSON payloads of 1, 64, 128, 256 and 512 KB (3 of each), prints whether Cloudflare reported each request as `ok` or `exceededCpu`, and deletes the endpoint. It uses about 20 Worker requests. If any size fails, it tells you which `MAX_BODY_BYTES` to set. Options: `--sizes 1,32,64`, `--repeats 5`, `--worker <name>`, and `--no-tail`, which only checks that each request was answered.
+The script creates a temporary endpoint and starts `wrangler tail`. It then sends JSON payloads of 1, 64, 128, 256 and 512 KB (3 of each), prints whether Cloudflare reported each request as `ok` or `exceededCpu` with its median and max CPU time, and deletes the endpoint. It uses about 20 Worker requests. If any size fails, it tells you which `MAX_BODY_BYTES` to set. If nothing failed but some requests went over 10 ms, it prints a ⚠ warning rather than ✓: Cloudflare lets occasional requests over the limit through, so check whether the median is over 10 ms too and re-run with `--repeats 10` before lowering the limit. Options: `--sizes 1,32,64`, `--repeats 5`, `--worker <name>`, and `--no-tail`, which only checks that each request was answered.
 
 ## Testing
 

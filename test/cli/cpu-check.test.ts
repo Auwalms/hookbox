@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   createTailParser,
   makePayload,
+  median,
   parseOptions,
   probeIdOf,
   tailInfoOf,
@@ -113,5 +114,39 @@ describe('verdict', () => {
 
   it('says the outcome is unknown when tail saw nothing', () => {
     expect(verdict([row(1, []), row(64, [])], 256)).toMatch(/^\? .*Metrics → CPU time/);
+  });
+
+  const cpuRow = (sizeKb: number, medianCpuMs: number, maxCpuMs: number): Row => ({
+    ...row(sizeKb, ['ok', 'ok', 'ok']),
+    medianCpuMs,
+    maxCpuMs,
+  });
+
+  it('passes when CPU stays at or under 10 ms', () => {
+    expect(verdict([cpuRow(1, 2, 4), cpuRow(256, 8, 10)], 256)).toMatch(/^✓ /);
+  });
+
+  it('warns instead of passing when CPU went over 10 ms but nothing was stopped', () => {
+    // The real run that prompted this: every outcome "ok", max CPU 12–30 ms.
+    const v = verdict([cpuRow(1, 3, 12), cpuRow(128, 6, 14), cpuRow(256, 22, 30)], 256);
+    expect(v).toMatch(/^⚠ No request was stopped/);
+    expect(v).toContain('1 KB, 128 KB, 256 KB');
+    expect(v).toContain('median) CPU is over 10 ms from 256 KB up');
+  });
+
+  it('calls it occasional spikes when only the max went over', () => {
+    expect(verdict([cpuRow(1, 3, 12), cpuRow(256, 9, 25)], 256)).toMatch(/^⚠ .*occasional spikes/);
+  });
+
+  it('still reports a failure before any CPU warning', () => {
+    expect(verdict([cpuRow(1, 3, 12), { ...cpuRow(256, 40, 60), outcomes: ['exceededCpu'] }], 256)).toMatch(/^✗ /);
+  });
+});
+
+describe('median', () => {
+  it('handles odd, even and empty inputs', () => {
+    expect(median([30, 12, 14])).toBe(14);
+    expect(median([4, 1, 3, 2])).toBe(2.5);
+    expect(median([])).toBeUndefined();
   });
 });
