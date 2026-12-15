@@ -6,6 +6,14 @@ When you update a self-hosted instance, read every entry since your version. Mig
 
 ## Unreleased
 
+## [0.2.1] - 2026-12-15
+
+No migrations and no behaviour changes. Update with the README's **Updating** steps.
+
+### Other
+
+- Upgraded Hono 4 → 5 (the Worker bundle is about 10% smaller), vitest 4 → 5 and TypeScript 5 → 7. No behaviour changes. New routing tests pin down the subpath and auth-middleware matching that Hono 5's new wildcard rules could have affected.
+
 ## [0.2.0] - 2026-12-15
 
 No migrations. Update with the README's **Updating** steps.
@@ -38,5 +46,6 @@ First release.
 - `npm run cpu-check` measures CPU time per payload size on your deployment and suggests a `MAX_BODY_BYTES`.
 - Self-hosting guide, MIT license, integration tests in workerd, CLI tests and CI on Node 22 and 24.
 
+[0.2.1]: https://github.com/Auwalms/hookbox/releases/tag/v0.2.1
 [0.2.0]: https://github.com/Auwalms/hookbox/releases/tag/v0.2.0
 [0.1.0]: https://github.com/Auwalms/hookbox/releases/tag/v0.1.0

@@ -8,6 +8,11 @@ updates:
       interval: weekly
       day: monday
     open-pull-requests-limit: 5
+    ignore:
+      # Node's types must match the oldest Node in package.json "engines"
+      # (22), or code could use APIs that Node 22 lacks. Raise both together.
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
     groups:
       # Wrangler, workerd's types and the vitest plugin are released together
       # and must move together.
