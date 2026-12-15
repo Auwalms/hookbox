@@ -132,6 +132,10 @@ The token is sent as an `Authorization` header, never in the URL. Pass it throug
 - Add `--no-forward` if you only want manual replays from the dashboard instead of automatic live forwarding.
 - If several relays are connected to one endpoint, only the **most recently connected** relay with auto-forward on forwards live events, so localhost never gets duplicates. The others just log what arrives.
 
+### Exporting events
+
+**Export** above the event list downloads that endpoint's events as `hookbox-<slug>-<date>.json`, oldest first. If a method or search filter is set, only matching events are exported. This keeps real payloads as test fixtures before retention deletes them. Each event has its headers as an object, its exact body as `body_base64`, the full body as `body_text` (`null` for binary bodies), and `body_json` when the body is JSON. Truncated events are flagged with `body_truncated: true`. Sender IP addresses are left out, because fixture files often end up in repositories. The file is built in your browser from a single API request.
+
 ### Checking a webhook's signature
 
 An event's **Signature** tab checks the provider's signature against the stored raw body. It picks the provider from the event's headers: Stripe, GitHub, Shopify, Slack, Standard Webhooks / Svix (Clerk, Resend and others), Paystack or Monnify. For anything else, **Other** checks an HMAC-SHA256 or HMAC-SHA512 of the body against the header you choose. Paste the signing secret and click **Check**. It shows the received and expected signatures side by side, and a hint for the usual mistakes, such as using an API key instead of the signing secret.
@@ -200,6 +204,7 @@ The CLI relay's tests run on Node in a separate vitest project. Its logic lives 
 
 - `test/cli/lib.test.ts`: argument parsing, allowed replay origins (including LAN targets, other ports, non-http schemes and redirects), the startup token and slug check, and auto-forward and replay sent to a real local HTTP server.
 - `test/cli/relay-process.test.ts`: runs the real CLI as a child process and checks its exit codes and messages for `--help`, bad arguments, a wrong token and an unknown slug, plus `replay <event-id>` end to end.
+- `test/cli/export.test.ts`: runs the exact export code the dashboard inlines (`src/export.ts`) and checks the order, exact bytes, full text and JSON, binary and truncated bodies, and that sender IPs are left out.
 - `test/cli/signatures.test.ts`: runs the exact signature-check code the dashboard inlines (`src/signatures.ts`) against signatures computed independently with `node:crypto`, for every provider, with right and wrong secrets and changed bodies.
 - `test/cli/curl.test.ts`: runs the generated curl commands through `sh` and `curl` against a local server and checks it receives the exact bytes, including quotes, `$`, backticks, non-ASCII text, CRLF and binary bodies.
 
@@ -210,6 +215,15 @@ Run one side with `npx vitest run --project worker` or `--project cli`.
 **CI:** `.github/workflows/ci.yml` runs typecheck, tests and a `wrangler deploy --dry-run` build on Node 22 and 24, for every push to `main` and every pull request. It needs no Cloudflare account or secrets.
 
 **Dependencies:** Dependabot opens grouped update PRs every Monday (`.github/dependabot.yml`), and CI tests each one. Wrangler and the `@cloudflare/*` packages move together in one PR. Dependabot doesn't change `compatibility_date`, so `test/repo/self-hosting.test.ts` fails once it is more than 180 days old. Bump the date in `wrangler.jsonc` when that happens.
+
+**Releasing:** move the CHANGELOG's "Unreleased" entries under a new `## [x.y.z] - date` heading, run `npm version x.y.z --no-git-tag-version`, and commit. Then push a tag:
+
+```bash
+git tag -a vx.y.z -m "vx.y.z"
+git push origin vx.y.z
+```
+
+`.github/workflows/release.yml` checks that the tag matches `package.json`, runs the same checks as CI, and publishes a GitHub release with that version's CHANGELOG section as its notes. A test fails if `package.json`'s version has no CHANGELOG section, so the two can't drift apart.
 
 ## Security
 

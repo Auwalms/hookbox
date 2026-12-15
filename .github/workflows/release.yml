@@ -1,0 +1,56 @@
+name: Release
+
+# Push a tag like v0.3.0 to publish a GitHub release. The tag must match
+# package.json's version, and CHANGELOG.md must have a "## [0.3.0]" section,
+# which becomes the release notes. See the README's "Releasing" section.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: Check & publish release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # create the release
+    env:
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Tag matches package.json
+        run: |
+          version="v$(node -p "require('./package.json').version")"
+          if [ "$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $version"
+            exit 1
+          fi
+
+      - name: Release notes from CHANGELOG.md
+        run: npx tsx scripts/release-notes.ts "$GITHUB_REF_NAME" > release-notes.md
+
+      # The same checks as CI, so a release is never cut from a broken commit.
+      - name: Typecheck (Worker + CLI)
+        run: npm run typecheck
+
+      - name: Test
+        run: npm test
+
+      - name: Build (deploy dry run)
+        run: npx wrangler deploy --dry-run --outdir dist
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file release-notes.md --verify-tag

@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { releaseNotes } from '../../scripts/release-notes';
 
 const ROOT = path.resolve(__dirname, '../..');
 const read = (file: string) => readFileSync(path.join(ROOT, file), 'utf8');
@@ -70,8 +71,39 @@ describe('compatibility date', () => {
 });
 
 describe('release metadata', () => {
-  it('package.json version has a CHANGELOG entry', () => {
+  it('package.json version has a non-empty CHANGELOG entry (the release notes)', () => {
     const { version } = JSON.parse(read('package.json'));
-    expect(read('CHANGELOG.md'), `add a "## [${version}]" section to CHANGELOG.md`).toContain(`## [${version}]`);
+    expect(() => releaseNotes(read('CHANGELOG.md'), version), `add a "## [${version}]" section to CHANGELOG.md`).not.toThrow();
+  });
+});
+
+describe('releaseNotes', () => {
+  const changelog = [
+    '# Changelog',
+    '',
+    '## Unreleased',
+    '',
+    '## [0.2.0] - 2026-12-15',
+    '',
+    '### Features',
+    '',
+    '- B',
+    '',
+    '## [0.1.0] - 2026-12-01',
+    '',
+    '- A',
+    '',
+    '[0.2.0]: https://example.com/0.2.0',
+    '[0.1.0]: https://example.com/0.1.0',
+  ].join('\n');
+
+  it('returns only that version, up to the next heading or the link list', () => {
+    expect(releaseNotes(changelog, '0.2.0')).toBe('### Features\n\n- B');
+    expect(releaseNotes(changelog, '0.1.0')).toBe('- A');
+  });
+
+  it('refuses a missing or empty section', () => {
+    expect(() => releaseNotes(changelog, '9.9.9')).toThrow('no "## [9.9.9]" section');
+    expect(() => releaseNotes('## [1.0.0]\n\n## [0.9.0]\n- x', '1.0.0')).toThrow('is empty');
   });
 });

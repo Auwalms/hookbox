@@ -6,11 +6,20 @@ When you update a self-hosted instance, read every entry since your version. Mig
 
 ## Unreleased
 
+## [0.2.0] - 2026-12-15
+
+No migrations. Update with the README's **Updating** steps.
+
 ### Features
 
+- **Signature tab** on each event: checks Stripe, GitHub, Shopify, Slack, Standard Webhooks / Svix, Paystack, Monnify or a generic HMAC signature against the stored raw body, in the browser. The secret never leaves the page. It warns when a signature's timestamp is too old for provider libraries to accept on replay.
+- **Export** on each endpoint: downloads its events, with the current filters, as a JSON file for test fixtures. Each event has its exact body as base64, the full text and parsed JSON where possible, and its headers. Sender IP addresses are left out.
 - **Copy as cURL** on each event: a `curl` command that resends the exact bytes and signature headers to the replay target.
-- **Signature tab** on each event: checks Stripe, GitHub, Shopify, Slack, Standard Webhooks / Svix, Paystack, Monnify or a generic HMAC signature in the browser. The secret never leaves the page.
 - **`npm run relay -- replay <event-id>`** replays one stored event to your local server from the terminal. **Copy replay command** in the dashboard fills it in.
+
+### Other
+
+- Releases are created by GitHub Actions when a `v*` tag is pushed.
 
 ## [0.1.0] - 2026-12-15
 
@@ -29,4 +38,5 @@ First release.
 - `npm run cpu-check` measures CPU time per payload size on your deployment and suggests a `MAX_BODY_BYTES`.
 - Self-hosting guide, MIT license, integration tests in workerd, CLI tests and CI on Node 22 and 24.
 
+[0.2.0]: https://github.com/Auwalms/hookbox/releases/tag/v0.2.0
 [0.1.0]: https://github.com/Auwalms/hookbox/releases/tag/v0.1.0

@@ -1,3 +1,4 @@
+import { EVENT_EXPORT_JS } from './export';
 import { SIGNATURE_VERIFIER_JS } from './signatures';
 
 export function renderDashboardHtml(): string {
@@ -266,6 +267,7 @@ export function renderDashboardHtml(): string {
             <div style="display:flex;gap:6px;flex-wrap:wrap">
               <button id="copyCliBtn" class="sm" title="Copy localhost CLI relay command">Copy CLI Relay Cmd</button>
               <button id="settingsBtn" class="sm">Settings</button>
+              <button id="exportEventsBtn" class="sm" title="Download this endpoint's events (with the current filters) as JSON">Export</button>
               <button id="clearEventsBtn" class="sm">Clear Events</button>
               <button id="deleteEndpointBtn" class="sm danger">Delete</button>
             </div>
@@ -400,6 +402,7 @@ export function renderDashboardHtml(): string {
 
   <script>
 ${SIGNATURE_VERIFIER_JS}
+${EVENT_EXPORT_JS}
     const state = {
       authRequired: false,
       endpoints: [],
@@ -1073,6 +1076,40 @@ ${SIGNATURE_VERIFIER_JS}
       const cmd = tokenEnv + 'npm run relay -- replay ' + state.selectedEventId + ' --url ' + location.origin + ' --target ' + target;
       navigator.clipboard.writeText(cmd);
       toast('Replay command copied');
+    };
+
+    // One request for every stored event (an endpoint keeps at most
+    // MAX_EVENTS_PER_ENDPOINT), with the list's current filters; the file is
+    // built and downloaded in the browser.
+    $('exportEventsBtn').onclick = async () => {
+      if (!state.selectedSlug || !state.endpoint) return;
+      const filters = { method: $('methodFilter').value, search: $('searchInput').value.trim() };
+      const params = new URLSearchParams({ limit: '500' });
+      if (filters.method) params.set('method', filters.method);
+      if (filters.search) params.set('search', filters.search);
+      const btn = $('exportEventsBtn');
+      btn.disabled = true;
+      try {
+        const { events } = await api('/api/endpoints/' + encodeURIComponent(state.selectedSlug) + '/events?' + params);
+        if (events.length === 0) {
+          toast('No events to export');
+          return;
+        }
+        const data = HookboxExport.buildExport(state.endpoint, events, filters);
+        const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = HookboxExport.fileName(state.endpoint);
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        toast('Exported ' + events.length + ' event' + (events.length === 1 ? '' : 's'));
+      } catch (err) {
+        toast('Export failed: ' + err.message);
+      } finally {
+        btn.disabled = false;
+      }
     };
 
     $('clearEventsBtn').onclick = async () => {
