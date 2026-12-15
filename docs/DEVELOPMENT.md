@@ -8,7 +8,7 @@ Needs Node.js 22.19 or later.
 
 ```bash
 npm install
-cp .dev.vars.example .dev.vars   # or leave ADMIN_TOKEN unset: localhost then needs no sign-in
+cp .dev.vars.example .dev.vars   # ADMIN_TOKEN empty: localhost needs no sign-in. Any value works locally.
 npm run db:migrate:local
 npm run dev                      # http://127.0.0.1:8787
 ```
@@ -38,7 +38,9 @@ Run the CLI from source with `npm run relay -- --url http://127.0.0.1:8787 --slu
 | `cli/relay.ts`, `cli/hookbox.ts` | Entry points: `npm run relay` in a clone, and the `hookbox-cli` npm package. |
 | `scripts/` | `build-cli.ts` (bundles the npm package), `cpu-check.ts`, `release-notes.ts`. |
 
-**Ground rules:** everything must fit Cloudflare's free plan, so think about requests, CPU, D1 writes and Durable Object wake-ups with every change. Replays must keep a webhook's exact bytes. Nothing may weaken auth: a deployed Worker without `ADMIN_TOKEN` refuses requests.
+**Ground rules:** everything must fit Cloudflare's free plan, so think about requests, CPU, D1 writes and Durable Object wake-ups with every change. Replays must keep a webhook's exact bytes. Nothing may weaken auth: a deployed Worker refuses requests when `ADMIN_TOKEN` is missing, a placeholder or shorter than 24 characters.
+
+**Deploy to Cloudflare button:** it copies the repo into the user's account, provisions resources from `wrangler.jsonc`, asks for the secrets listed in `.dev.vars.example` (so `ADMIN_TOKEN` stays empty there) and runs `npm run deploy`. Descriptions on its setup page come from `cloudflare.bindings` in `package.json`, and a repo test makes sure every binding, var and secret has one. Migrations run by binding name (`DB`), because users may rename the database. The shared-config checks in `test/repo/` only run in this repo, since a user's copy gets its own `database_id`.
 
 ## Checks
 

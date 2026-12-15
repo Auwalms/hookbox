@@ -30,7 +30,7 @@ describe('live dashboard', () => {
 
   it('returns 404 for a WebSocket to an unknown endpoint', async () => {
     const res = await call('/ws/nope-nope?role=ui', {
-      headers: { Upgrade: 'websocket', Authorization: 'Bearer test-token' },
+      headers: { Upgrade: 'websocket', Authorization: 'Bearer test-token-0123456789-abcdefghij' },
     });
     expect(res.status).toBe(404);
   });

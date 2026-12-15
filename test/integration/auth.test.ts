@@ -76,7 +76,7 @@ describe('session cookie', () => {
   it('rejects a session signed with a different ADMIN_TOKEN (token rotation)', async () => {
     const session = await login();
     const res = await call('/api/endpoints', withCookie(`hookbox_session=${session}`), {
-      ADMIN_TOKEN: 'rotated-token',
+      ADMIN_TOKEN: 'rotated-token-0123456789-abcdefghij',
     });
     expect(res.status).toBe(401);
   });
@@ -121,5 +121,45 @@ describe('fail closed without ADMIN_TOKEN', () => {
   it('still accepts webhooks on public ingest URLs', async () => {
     // Unknown slug: 404 from ingest, not 503 from the auth guard.
     expect((await call('/h/does-not-exist', { method: 'POST' }, noToken)).status).toBe(404);
+  });
+});
+
+// A deploy flow such as the Deploy to Cloudflare button may pre-fill the
+// example token from .dev.vars.example; such an instance must not be usable
+// by anyone who has read this repo.
+describe('fail closed with a weak ADMIN_TOKEN on a public host', () => {
+  const login = (token: string) =>
+    call(
+      '/api/auth/login',
+      { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token }) },
+      { ADMIN_TOKEN: token }
+    );
+
+  it.each([
+    ['the old example placeholder', 'dev-secret-change-me', 'still a placeholder'],
+    ['a placeholder in any case', 'CHANGE-ME', 'still a placeholder'],
+    ['a short token', 'hunter2-hunter2', 'shorter than 24 characters'],
+  ])('refuses %s, even when the request presents it', async (_label, token, reason) => {
+    const bearer = { headers: { Authorization: `Bearer ${token}` } };
+    expect((await call('/api/endpoints', bearer, { ADMIN_TOKEN: token })).status).toBe(503);
+    expect((await call('/ws/anything', { headers: { Upgrade: 'websocket', ...bearer.headers } }, { ADMIN_TOKEN: token })).status).toBe(503);
+    expect((await login(token)).status).toBe(503);
+
+    const status = (await (await call('/api/auth/status', {}, { ADMIN_TOKEN: token })).json()) as { misconfigured: boolean; error: string };
+    expect(status.misconfigured).toBe(true);
+    expect(status.error).toContain(reason);
+    expect(status.error).toContain('openssl rand -base64 32');
+  });
+
+  it('accepts a 24-character token', async () => {
+    const token = 'abcdefghijklmnopqrstuvwx';
+    expect((await call('/api/endpoints', { headers: { Authorization: `Bearer ${token}` } }, { ADMIN_TOKEN: token })).status).toBe(200);
+  });
+
+  it('allows a short token on localhost, for local development', async () => {
+    const res = await call('/api/endpoints', { headers: { Authorization: 'Bearer dev' } }, { ADMIN_TOKEN: 'dev' }, 'http://localhost:8787');
+    expect(res.status).toBe(200);
+    // ...and still requires it there.
+    expect((await call('/api/endpoints', {}, { ADMIN_TOKEN: 'dev' }, 'http://localhost:8787')).status).toBe(401);
   });
 });

@@ -9,10 +9,10 @@
   },
   "scripts": {
     "dev": "wrangler dev",
-    "deploy": "wrangler d1 migrations apply hookbox-db --remote && wrangler deploy",
+    "deploy": "npm run db:migrate:remote && wrangler deploy",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.cli.json",
-    "db:migrate:local": "wrangler d1 migrations apply hookbox-db --local",
-    "db:migrate:remote": "wrangler d1 migrations apply hookbox-db --remote",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local",
+    "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
     "relay": "tsx cli/relay.ts",
     "cpu-check": "tsx scripts/cpu-check.ts",
     "test": "vitest run",
@@ -30,5 +30,30 @@
     "typescript": "^7.0.2",
     "vitest": "^5.1.2",
     "wrangler": "^4.173.1"
+  },
+  "cloudflare": {
+    "bindings": {
+      "ADMIN_TOKEN": {
+        "description": "The password for your Hookbox dashboard and CLI. Generate one with `openssl rand -base64 32` and save it in your password manager. **Use 24+ random characters:** Hookbox refuses to run with a short or placeholder token."
+      },
+      "DB": {
+        "description": "Stores your endpoints and captured webhooks. Any name works. Fits the free plan's 500 MB."
+      },
+      "MAX_BODY_BYTES": {
+        "description": "Bodies larger than this many bytes are stored cut short. `131072` (128 KB) keeps CPU use within the free plan."
+      },
+      "MAX_EVENTS_PER_ENDPOINT": {
+        "description": "Each endpoint keeps only its newest this-many events."
+      },
+      "EVENT_RETENTION_DAYS": {
+        "description": "Events older than this many days are deleted daily. `0` keeps them forever."
+      },
+      "STORAGE_LIMIT_MB": {
+        "description": "The \"full\" mark of the dashboard's storage gauge. `500` is the free plan's database limit."
+      },
+      "ENDPOINT_HUB": {
+        "description": "Sends new webhooks live to your dashboard and CLI relays. Nothing to configure."
+      }
+    }
   }
 }
