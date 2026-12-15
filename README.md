@@ -1,0 +1,76 @@
+# Hookbox
+
+A personal, permanent webhook listener, inspector, and replayer built on **Cloudflare Workers + D1 + Durable Objects**, with a **localhost CLI relay** and optional **Cloudflare Quick Tunnel** browser URL support.
+
+## Features
+- **Permanent Webhook URLs:** Create named or random endpoints (`/h/<slug>` and `/h/<slug>/*`) with custom HTTP response status, headers, body, and simulated delay.
+- **Exact Raw Payload Capture:** Stores raw request bytes (base64) alongside headers, query params, and metadata so HMAC signatures (Stripe, GitHub, Twilio, etc.) remain valid on replay.
+- **Real-Time Dashboard:** Live WebSocket event stream, JSON formatting, search/method filtering, and replay history.
+- **Two Ways to Replay:**
+  1. **Direct / Browser Tunnel URL:** Replay directly from the Cloudflare Worker to any staging URL or `https://*.trycloudflare.com` quick tunnel URL.
+  2. **Localhost CLI Relay:** Connect your laptop to the Worker over an outbound WebSocket to auto-forward live webhooks or trigger on-demand replays straight to `http://localhost:PORT` without opening inbound ports.
+
+## Local Development
+
+1. Install dependencies:
+   ```bash
+   npm install
+   ```
+2. Copy `.dev.vars.example` to `.dev.vars` (or leave `ADMIN_TOKEN` unset for no-auth local dev):
+   ```bash
+   cp .dev.vars.example .dev.vars
+   ```
+3. Apply the D1 migration locally:
+   ```bash
+   npm run db:migrate:local
+   ```
+4. Start the local Worker:
+   ```bash
+   npm run dev
+   ```
+   Open `http://127.0.0.1:8787` in your browser, create an endpoint (e.g. `stripe-test`), and send a test webhook:
+   ```bash
+   curl -X POST http://127.0.0.1:8787/h/stripe-test \
+     -H "Content-Type: application/json" \
+     -d '{"event":"invoice.paid","amount":4200}'
+   ```
+
+## Localhost CLI Relay & Browser Tunnel
+
+Forward incoming webhooks and UI-triggered replays to a local server:
+
+```bash
+npm run relay -- \
+  --url https://hookbox.<your-subdomain>.workers.dev \
+  --slug stripe-test \
+  --target http://localhost:3000 \
+  --token YOUR_ADMIN_TOKEN \
+  --tunnel
+```
+
+- `--tunnel` spawns `cloudflared tunnel --url http://localhost:3000` (install via `brew install cloudflared`), prints the `https://*.trycloudflare.com` URL, and syncs it to the Hookbox UI automatically.
+- Add `--no-forward` if you only want manual replays from the dashboard instead of automatic live forwarding.
+
+## Deploy to Cloudflare Workers (Permanent URL)
+
+1. Log in to Cloudflare:
+   ```bash
+   npx wrangler login
+   ```
+2. Create the D1 database and paste the returned `database_id` into `wrangler.jsonc`:
+   ```bash
+   npx wrangler d1 create hookbox-db
+   ```
+3. Apply migrations to the remote D1 database:
+   ```bash
+   npm run db:migrate:remote
+   ```
+4. Set your dashboard/CLI admin token:
+   ```bash
+   npx wrangler secret put ADMIN_TOKEN
+   ```
+5. Deploy:
+   ```bash
+   npm run deploy
+   ```
+   Your permanent webhook URLs will be live at `https://hookbox.<your-subdomain>.workers.dev/h/<slug>` (or bind a custom domain in Cloudflare Dashboard -> Workers & Pages -> Triggers).
