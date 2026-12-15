@@ -132,6 +132,19 @@ The token is sent as an `Authorization` header, never in the URL. Pass it throug
 - Add `--no-forward` if you only want manual replays from the dashboard instead of automatic live forwarding.
 - If several relays are connected to one endpoint, only the **most recently connected** relay with auto-forward on forwards live events, so localhost never gets duplicates. The others just log what arrives.
 
+### Replaying one event from the terminal
+
+Each event in the dashboard has two copy buttons:
+
+- **Copy replay command** copies a command like the one below. It fetches the stored event and sends its exact bytes and headers to your local server, prints the response, and exits. It exits 0 on a 2xx or 3xx response and 1 otherwise, so you can use it in scripts. Add `--no-append-path` to send to `--target` without the event's subpath. These replays don't appear in the dashboard's Replays tab.
+
+  ```bash
+  HOOKBOX_TOKEN=YOUR_ADMIN_TOKEN npm run relay -- replay <event-id> \
+    --url https://hookbox.<your-subdomain>.workers.dev --target http://localhost:3000
+  ```
+
+- **Copy as cURL** copies a `curl` command for the event, aimed at the replay target box (or `http://localhost:3000` if the box is empty) and honouring **Append path**. Text bodies appear as readable `--data-raw` text. Binary bodies, and bodies with CR line endings, are passed through `base64 --decode` so every byte still matches the signature. It needs no token to run, but anyone you share it with can resend the webhook. For a truncated event, the command sends only the stored part and starts with a warning comment.
+
 ## Limits
 
 The defaults are sized for the **Cloudflare free plan**, where a D1 database can hold at most **500 MB**. All of them are `vars` in `wrangler.jsonc`, with defaults in `src/limits.ts`.
@@ -172,12 +185,14 @@ The tests run inside workerd, the real Workers runtime, through `@cloudflare/vit
 - `test/integration/auth.test.ts`: Bearer tokens, signed session cookies (tampering, forged expiry, token rotation), and failing closed without `ADMIN_TOKEN`.
 - `test/integration/ingest.test.ts`: configured responses, exact raw bytes, truncation, retention, and answering the sender when storage fails.
 - `test/integration/replay.test.ts`: server replay keeps the bytes and signatures, drops Cloudflare headers, records errors, and refuses raw replay of truncated events. Outbound `fetch` is stubbed.
+- `test/integration/curl.test.ts`: the "Copy as cURL" route: target, subpath and query, signature headers, the truncation warning, and refusing bad targets.
 - `test/integration/hub.test.ts`: live dashboard push, single-relay forwarding and failover, forward results, relay replay round trips, and the keep-alive auto-response.
 
 The CLI relay's tests run on Node in a separate vitest project. Its logic lives in `cli/lib.ts`, and `cli/relay.ts` only connects that logic to the process, the WebSocket and `cloudflared`.
 
 - `test/cli/lib.test.ts`: argument parsing, allowed replay origins (including LAN targets, other ports, non-http schemes and redirects), the startup token and slug check, and auto-forward and replay sent to a real local HTTP server.
-- `test/cli/relay-process.test.ts`: runs the real CLI as a child process and checks its exit codes and messages for `--help`, bad arguments, a wrong token and an unknown slug.
+- `test/cli/relay-process.test.ts`: runs the real CLI as a child process and checks its exit codes and messages for `--help`, bad arguments, a wrong token and an unknown slug, plus `replay <event-id>` end to end.
+- `test/cli/curl.test.ts`: runs the generated curl commands through `sh` and `curl` against a local server and checks it receives the exact bytes, including quotes, `$`, backticks, non-ASCII text, CRLF and binary bodies.
 
 Run one side with `npx vitest run --project worker` or `--project cli`.
 

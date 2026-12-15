@@ -4,6 +4,13 @@ All notable changes to Hookbox. Versions follow [Semantic Versioning](https://se
 
 When you update a self-hosted instance, read every entry since your version. Migrations are applied by `npm run deploy`.
 
+## Unreleased
+
+### Features
+
+- **Copy as cURL** on each event: a `curl` command that resends the exact bytes and signature headers to the replay target.
+- **`npm run relay -- replay <event-id>`** replays one stored event to your local server from the terminal. **Copy replay command** in the dashboard fills it in.
+
 ## [0.1.0] - 2026-12-15
 
 First release.

@@ -6,10 +6,14 @@ import {
   checkEndpoint,
   createSerialQueue,
   extractTunnelUrl,
+  fetchEvent,
   handleIncomingEvent,
   handleReplayRequest,
   nextReconnectDelay,
   parseArgs,
+  parseReplayArgs,
+  replayExitCode,
+  replayStoredEvent,
   type CliConfig,
 } from '../../cli/lib';
 import type { EventRecord, RelayReplayRequest } from '../../src/types';
@@ -495,5 +499,101 @@ describe('handleReplayRequest (dashboard replay via relay)', () => {
     expect(sent[0]).toMatchObject({ status: 302 });
     await elsewhere.close();
     await app.close();
+  });
+});
+
+describe('parseReplayArgs (relay replay <event-id>)', () => {
+  it('reads the event ID, flags and env vars', () => {
+    expect(
+      parseReplayArgs(['evt-1', '--url', 'https://h.example.dev/', '--target', 'http://localhost:4000/'], {
+        HOOKBOX_TOKEN: 'secret',
+      })
+    ).toEqual({
+      url: 'https://h.example.dev',
+      eventId: 'evt-1',
+      target: 'http://localhost:4000',
+      token: 'secret',
+      appendSubpath: true,
+    });
+  });
+
+  it('accepts the event ID after the flags, and --no-append-path', () => {
+    const parsed = parseReplayArgs(['--no-append-path', 'evt-2'], {});
+    expect(parsed).toMatchObject({ eventId: 'evt-2', appendSubpath: false, target: 'http://localhost:3000' });
+  });
+
+  it('explains a missing ID, and rejects extra arguments and bad URLs', () => {
+    expect(() => parseReplayArgs([], {})).toThrow(/needs an event ID[\s\S]*Copy replay command/);
+    expect(() => parseReplayArgs(['a', 'b'], {})).toThrow('Unexpected argument: b');
+    expect(() => parseReplayArgs(['a', '--target', 'localhost:3000'], {})).toThrow('--target is not a valid URL');
+    expect(parseReplayArgs(['--help'], {})).toBe('help');
+  });
+});
+
+describe('fetchEvent', () => {
+  const cfg = (url: string) => ({ url, eventId: 'evt 1', token: 'tok' });
+
+  it('fetches the event with the token as a Bearer header', async () => {
+    const hookbox = await startServer((_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ event: event(), replays: [] }));
+    });
+    expect((await fetchEvent(cfg(hookbox.origin))).id).toBe('evt-1');
+    expect(hookbox.requests[0].url).toBe('/api/events/evt%201');
+    expect(hookbox.requests[0].headers.authorization).toBe('Bearer tok');
+    await hookbox.close();
+  });
+
+  it.each([
+    [401, 'Unauthorized: set HOOKBOX_TOKEN'],
+    [404, 'Event "evt 1" not found'],
+    [503, 'Server refused: Hookbox is misconfigured'],
+  ])('turns HTTP %i into a readable error', async (status, message) => {
+    const hookbox = await startServer((_req, res) => {
+      res.writeHead(status, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Hookbox is misconfigured' }));
+    });
+    await expect(fetchEvent(cfg(hookbox.origin))).rejects.toThrow(message);
+    await hookbox.close();
+  });
+
+  it('says when the server cannot be reached', async () => {
+    await expect(fetchEvent(cfg(await closedPortOrigin()))).rejects.toThrow(/^Could not reach http:\/\/127\.0\.0\.1/);
+  });
+});
+
+describe('replayStoredEvent', () => {
+  it('sends the stored bytes and signature headers to target + path + query', async () => {
+    const app = await startServer();
+    const bytes = new Uint8Array([0, 255, 13, 10, 1]);
+    const result = await replayStoredEvent(event({ body_base64: b64(bytes) }), {
+      target: app.origin + '/base',
+      appendSubpath: true,
+    });
+    expect(result).toMatchObject({ status: 200, error: null, targetUrl: `${app.origin}/base/webhooks/stripe?env=test` });
+    expect([...app.requests[0].body]).toEqual([...bytes]);
+    expect(app.requests[0].headers['stripe-signature']).toBe('t=1,v1=abc');
+    expect(app.requests[0].headers['cf-connecting-ip']).toBeUndefined();
+    expect(replayExitCode(result)).toBe(0);
+    await app.close();
+  });
+
+  it('refuses a truncated event without sending anything', async () => {
+    const app = await startServer();
+    const result = await replayStoredEvent(event({ body_truncated: 1, body_size: 500_000 }), {
+      target: app.origin,
+      appendSubpath: false,
+    });
+    expect(result.error).toMatch(/500000 B\) exceeded MAX_BODY_BYTES/);
+    expect(app.requests).toHaveLength(0);
+    expect(replayExitCode(result)).toBe(1);
+    await app.close();
+  });
+
+  it('exits 1 on 4xx/5xx and on no response', () => {
+    const r = { durationMs: 1, responseHeaders: {}, responseBody: '', error: null };
+    expect(replayExitCode({ ...r, status: 302 })).toBe(0);
+    expect(replayExitCode({ ...r, status: 400 })).toBe(1);
+    expect(replayExitCode({ ...r, status: null, error: 'ECONNREFUSED' })).toBe(1);
   });
 });

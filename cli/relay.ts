@@ -13,11 +13,16 @@ import {
   checkEndpoint,
   createSerialQueue,
   extractTunnelUrl,
+  fetchEvent,
   handleIncomingEvent,
   handleReplayRequest,
   nextReconnectDelay,
   parseArgs,
+  parseReplayArgs,
+  replayExitCode,
+  replayStoredEvent,
   type CliConfig,
+  type ReplayConfig,
   type SendToHub,
 } from './lib';
 
@@ -72,7 +77,42 @@ function loadConfig(): CliConfig {
   }
 }
 
+/** `relay replay <event-id>`: one replay to the local target, then exit. */
+async function runReplay(argv: string[]): Promise<never> {
+  let config: ReplayConfig;
+  try {
+    const parsed = parseReplayArgs(argv, process.env);
+    if (parsed === 'help') {
+      console.log(HELP_TEXT);
+      process.exit(0);
+    }
+    config = parsed;
+  } catch (err) {
+    if (!(err instanceof CliUsageError)) throw err;
+    console.error(`Error: ${err.message}`);
+    process.exit(1);
+  }
+
+  let event;
+  try {
+    event = await fetchEvent(config);
+  } catch (err) {
+    console.error(`Error: ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(1);
+  }
+
+  const result = await replayStoredEvent(event, config);
+  if (result.error) {
+    console.error(`[replay] ${event.method} ${result.targetUrl} -> ERROR: ${result.error}`);
+  } else {
+    console.log(`[replay] ${event.method} ${result.targetUrl} -> HTTP ${result.status} (${result.durationMs}ms)`);
+    if (result.responseBody) console.log(result.responseBody.slice(0, 2000));
+  }
+  process.exit(replayExitCode(result));
+}
+
 async function main(): Promise<void> {
+  if (process.argv[2] === 'replay') await runReplay(process.argv.slice(3));
   const config = loadConfig();
   const clientId = `cli-${Math.random().toString(36).slice(2, 8)}`;
   let currentTunnelUrl: string | null = config.tunnelUrl;

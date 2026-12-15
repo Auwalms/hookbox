@@ -311,6 +311,8 @@ export function renderDashboardHtml(): string {
                 </div>
                 <div style="display:flex;align-items:center;gap:8px;color:var(--muted);font-size:12px">
                   <span id="detailMeta"></span>
+                  <button id="copyEventCurlBtn" class="sm" title="Copy a curl command that resends this event to the replay target (or localhost:3000)">Copy as cURL</button>
+                  <button id="copyReplayCmdBtn" class="sm" title="Copy a CLI command that replays this event to your local server">Copy replay command</button>
                   <button id="deleteEventBtn" class="sm danger">Delete</button>
                 </div>
               </div>
@@ -935,6 +937,45 @@ export function renderDashboardHtml(): string {
       const cmd = \`\${tokenEnv}npm run relay -- --url \${location.origin} --slug \${state.endpoint.id} --target http://localhost:3000 --tunnel\`;
       navigator.clipboard.writeText(cmd);
       toast('CLI relay command copied');
+    };
+
+    // Safari only allows clipboard writes during the click itself, not after an
+    // await, so the text is handed over as a promise where ClipboardItem exists.
+    async function copyFromPromise(textPromise) {
+      if (window.ClipboardItem && navigator.clipboard.write) {
+        const blob = textPromise.then((t) => new Blob([t], { type: 'text/plain' }));
+        await navigator.clipboard.write([new ClipboardItem({ 'text/plain': blob })]);
+      } else {
+        await navigator.clipboard.writeText(await textPromise);
+      }
+    }
+
+    $('copyEventCurlBtn').onclick = async () => {
+      if (!state.selectedEventId) return;
+      const params = new URLSearchParams({ appendSubpath: String($('appendSubpath').checked) });
+      const target = $('replayTarget').value.trim();
+      if (target) params.set('target', target);
+      const url = '/api/events/' + encodeURIComponent(state.selectedEventId) + '/curl?' + params;
+      const text = fetch(url).then(async (res) => {
+        if (res.status === 401) showLogin();
+        if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || ('Request failed: ' + res.status));
+        return res.text();
+      });
+      try {
+        await copyFromPromise(text);
+        toast('curl command copied' + (target ? '' : ' (target: http://localhost:3000)'));
+      } catch (err) {
+        toast('Could not copy: ' + err.message);
+      }
+    };
+
+    $('copyReplayCmdBtn').onclick = () => {
+      if (!state.selectedEventId) return;
+      const tokenEnv = state.authRequired ? 'HOOKBOX_TOKEN=YOUR_ADMIN_TOKEN ' : '';
+      const target = state.relayStatus.relays[0]?.target || 'http://localhost:3000';
+      const cmd = tokenEnv + 'npm run relay -- replay ' + state.selectedEventId + ' --url ' + location.origin + ' --target ' + target;
+      navigator.clipboard.writeText(cmd);
+      toast('Replay command copied');
     };
 
     $('clearEventsBtn').onclick = async () => {

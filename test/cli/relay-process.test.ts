@@ -83,3 +83,67 @@ describe('relay CLI process', { timeout: 20_000 }, () => {
     await hookbox.close();
   });
 });
+
+describe('relay replay <event-id> process', { timeout: 20_000 }, () => {
+  const storedEvent = {
+    id: 'evt-9',
+    endpoint_id: 'demo',
+    method: 'POST',
+    path: '/hooks',
+    query: '',
+    headers: JSON.stringify({ 'content-type': 'application/json', 'x-signature': 'sig' }),
+    body_base64: Buffer.from('{"ok":true}').toString('base64'),
+    body_text: '{"ok":true}',
+    body_size: 11,
+    body_truncated: 0,
+    content_type: 'application/json',
+    source_ip: null,
+    received_at: new Date().toISOString(),
+  };
+  const fakeHookbox = () =>
+    startServer((req, res) => {
+      const found = req.url === '/api/events/evt-9' && req.headers.authorization === 'Bearer tok';
+      res.writeHead(found ? 200 : 404, { 'content-type': 'application/json' });
+      res.end(found ? JSON.stringify({ event: storedEvent, replays: [] }) : '{}');
+    });
+
+  it('sends the stored event to --target, prints the response and exits 0', async () => {
+    const hookbox = await fakeHookbox();
+    const app = await startServer();
+    const { code, stdout } = await runRelay(['replay', 'evt-9', '--url', hookbox.origin, '--target', app.origin], {
+      HOOKBOX_TOKEN: 'tok',
+    });
+    expect(code).toBe(0);
+    expect(stdout).toContain(`POST ${app.origin}/hooks -> HTTP 200`);
+    expect(stdout).toContain('target-ok');
+    expect(app.requests[0].body.toString()).toBe('{"ok":true}');
+    expect(app.requests[0].headers['x-signature']).toBe('sig');
+    await hookbox.close();
+    await app.close();
+  });
+
+  it('exits 1 when the target answers 5xx', async () => {
+    const hookbox = await fakeHookbox();
+    const app = await startServer((_req, res) => {
+      res.writeHead(500);
+      res.end('boom');
+    });
+    const { code } = await runRelay(['replay', 'evt-9', '--url', hookbox.origin, '--target', app.origin], {
+      HOOKBOX_TOKEN: 'tok',
+    });
+    expect(code).toBe(1);
+    await hookbox.close();
+    await app.close();
+  });
+
+  it('exits 1 with a message for an unknown event or a missing ID', async () => {
+    const hookbox = await fakeHookbox();
+    const unknown = await runRelay(['replay', 'nope', '--url', hookbox.origin], { HOOKBOX_TOKEN: 'tok' });
+    expect(unknown.code).toBe(1);
+    expect(unknown.stderr).toContain('Event "nope" not found');
+    const missing = await runRelay(['replay']);
+    expect(missing.code).toBe(1);
+    expect(missing.stderr).toContain('replay needs an event ID');
+    await hookbox.close();
+  });
+});

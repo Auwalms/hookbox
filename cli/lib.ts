@@ -40,6 +40,13 @@ Options:
   --allow-origin <o>   Comma-separated extra origins that dashboard replays may target.
                        By default only the --target and tunnel origins are allowed.
   -h, --help           Show this help message
+
+Replay one stored event to your local server, then exit:
+  npm run relay -- replay <event-id> --url <hookbox-url> [--target <url>] [--no-append-path]
+
+  Sends the exact stored bytes and headers, like a dashboard replay. Copy the
+  command from the event's "Copy replay command" button. Exits 0 on a 2xx/3xx
+  response, 1 otherwise. The result is printed here, not recorded in Hookbox.
 `;
 
 /**
@@ -116,6 +123,109 @@ export function parseArgs(
   if (!toOrigin(url)) throw new CliUsageError(`--url is not a valid URL: ${url}`);
 
   return { url, slug, target, token, autoForward, spawnTunnel, tunnelUrl, extraAllowedOrigins };
+}
+
+export interface ReplayConfig {
+  url: string;
+  eventId: string;
+  target: string;
+  token?: string;
+  appendSubpath: boolean;
+}
+
+/** Parses `replay <event-id> ...` (argv without the leading "replay"). */
+export function parseReplayArgs(
+  argv: string[],
+  env: Record<string, string | undefined> = {}
+): ReplayConfig | 'help' {
+  let eventId = '';
+  const flags = new Map<string, string | true>();
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === '-h' || arg === '--help') return 'help';
+    if (arg.startsWith('--')) {
+      const next = argv[i + 1];
+      if (arg === '--no-append-path' || !next || next.startsWith('--')) {
+        flags.set(arg.slice(2), true);
+      } else {
+        flags.set(arg.slice(2), next);
+        i++;
+      }
+    } else if (!eventId) {
+      eventId = arg.trim();
+    } else {
+      throw new CliUsageError(`Unexpected argument: ${arg}`);
+    }
+  }
+  const str = (key: string) => {
+    const v = flags.get(key);
+    return typeof v === 'string' ? v : undefined;
+  };
+
+  const url = (str('url') || env.HOOKBOX_URL || 'http://127.0.0.1:8787').replace(/\/$/, '');
+  const target = (str('target') || env.HOOKBOX_TARGET || 'http://localhost:3000').replace(/\/$/, '');
+  const token = str('token') || env.HOOKBOX_TOKEN || undefined;
+
+  if (!eventId) {
+    throw new CliUsageError(
+      'replay needs an event ID: npm run relay -- replay <event-id> --url <hookbox-url>\n' +
+        'Copy it from the event\'s "Copy replay command" button in the dashboard.'
+    );
+  }
+  if (!toOrigin(target)) throw new CliUsageError(`--target is not a valid URL: ${target}`);
+  if (!toOrigin(url)) throw new CliUsageError(`--url is not a valid URL: ${url}`);
+  return { url, eventId, target, token, appendSubpath: !flags.has('no-append-path') };
+}
+
+/** Fetches a stored event. Throws an Error with a readable message on failure. */
+export async function fetchEvent(
+  config: Pick<ReplayConfig, 'url' | 'eventId' | 'token'>,
+  fetchImpl: typeof fetch = fetch
+): Promise<EventRecord> {
+  let res: Response;
+  try {
+    res = await fetchImpl(`${config.url}/api/events/${encodeURIComponent(config.eventId)}`, {
+      headers: config.token ? { Authorization: `Bearer ${config.token}` } : {},
+    });
+  } catch (err) {
+    throw new Error(`Could not reach ${config.url}: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  if (res.status === 401) throw new Error('Unauthorized: set HOOKBOX_TOKEN (or --token) to the ADMIN_TOKEN.');
+  if (res.status === 404) throw new Error(`Event "${config.eventId}" not found. It may have been deleted or expired.`);
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(`Server refused: ${body.error ?? `HTTP ${res.status}`}`);
+  }
+  return ((await res.json()) as { event: EventRecord }).event;
+}
+
+/** Sends a stored event to the target, byte for byte. */
+export async function replayStoredEvent(
+  event: EventRecord,
+  config: Pick<ReplayConfig, 'target' | 'appendSubpath'>
+): Promise<ForwardResult & { targetUrl: string }> {
+  const targetUrl = buildTargetUrl(config.target, event.path, event.query, config.appendSubpath);
+  if (event.body_truncated) {
+    return {
+      targetUrl,
+      ...failure(
+        `Body (${event.body_size} B) exceeded MAX_BODY_BYTES and was stored truncated, so it can't be ` +
+          'replayed as received. Use "Edit Payload" in the dashboard to send a custom body.'
+      ),
+    };
+  }
+  const result = await forwardHttp({
+    targetUrl,
+    method: event.method,
+    headers: JSON.parse(event.headers || '{}') as Record<string, string>,
+    bodyBase64: event.body_base64,
+  });
+  return { targetUrl, ...result };
+}
+
+/** Exit code for a replay: 0 when the target answered 2xx or 3xx. */
+export function replayExitCode(result: ForwardResult): number {
+  return result.status !== null && result.status < 400 ? 0 : 1;
 }
 
 /** Origins a dashboard replay may target: --target, the tunnel, and --allow-origin. */

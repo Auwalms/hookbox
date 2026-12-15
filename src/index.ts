@@ -20,6 +20,7 @@ import {
 } from './db';
 import { EndpointHub } from './hub';
 import type { Env } from './env';
+import { buildCurlCommand } from './curl';
 import { buildTargetUrl, sanitizeForwardHeaders } from './forwarding';
 import { readLimits } from './limits';
 import { executeServerReplay } from './replay';
@@ -441,6 +442,31 @@ app.get('/api/events/:id', async (c) => {
   if (!event) return c.json({ error: 'Event not found' }, 404);
   const replays = await listReplays(c.env.DB, event.id);
   return c.json({ event, replays });
+});
+
+// A curl command that resends the event to `target` (default localhost:3000),
+// with the same path, query and header handling as a server replay.
+app.get('/api/events/:id/curl', async (c) => {
+  const event = await getEvent(c.env.DB, c.req.param('id'));
+  if (!event) return c.json({ error: 'Event not found' }, 404);
+
+  let url: string;
+  try {
+    const target = c.req.query('target')?.trim() || 'http://localhost:3000';
+    if (!/^https?:\/\//i.test(target)) throw new Error('not http(s)');
+    url = buildTargetUrl(target, event.path, event.query, c.req.query('appendSubpath') !== 'false');
+  } catch {
+    return c.json({ error: 'Invalid target URL' }, 400);
+  }
+
+  const command = buildCurlCommand({
+    method: event.method,
+    url,
+    headers: JSON.parse(event.headers) as Record<string, string>,
+    bodyBase64: event.body_base64,
+    truncatedFrom: event.body_truncated ? event.body_size : undefined,
+  });
+  return c.text(command + '\n');
 });
 
 app.delete('/api/events/:id', async (c) => {
