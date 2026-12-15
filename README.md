@@ -61,6 +61,21 @@ The token is sent as an `Authorization` header, never in the URL. Pass it throug
 - **Storage failures** never turn into a `500` for the sender: the endpoint's configured response is still returned, with `x-hookbox-stored: false` in place of `x-hookbox-event-id`.
 - **Retention:** each endpoint keeps the newest `MAX_EVENTS_PER_ENDPOINT` events (default 500).
 
+## Testing
+
+```bash
+npm test
+```
+
+The tests run inside workerd, the real Workers runtime, through `@cloudflare/vitest-plugin`, using local D1 and Durable Objects. They need no Cloudflare account and never touch your deployed data. `vitest.config.ts` sets a test `ADMIN_TOKEN` and a 1 KB `MAX_BODY_BYTES`, and `test/setup.ts` applies the migrations.
+
+- `test/integration/auth.test.ts`: Bearer tokens, signed session cookies (tampering, forged expiry, token rotation), and failing closed without `ADMIN_TOKEN`.
+- `test/integration/ingest.test.ts`: configured responses, exact raw bytes, truncation, retention, and answering the sender when storage fails.
+- `test/integration/replay.test.ts`: server replay keeps the bytes and signatures, drops Cloudflare headers, records errors, and refuses raw replay of truncated events. Outbound `fetch` is stubbed.
+- `test/integration/hub.test.ts`: live dashboard push, single-relay forwarding and failover, forward results, relay replay round trips, and the keep-alive auto-response.
+
+The CLI relay's own logic (allowed replay origins, the startup check) is not covered yet.
+
 ## Deploy to Cloudflare Workers (Permanent URL)
 
 1. Log in to Cloudflare:
