@@ -136,12 +136,12 @@ The defaults are sized for the **Cloudflare free plan**, where a D1 database can
 
 | Var | Default | What it does |
 | --- | --- | --- |
-| `MAX_BODY_BYTES` | `262144` (256 KB) | Larger bodies are stored truncated and flagged. The sender still gets the endpoint's configured response. A truncated event can't be replayed or auto-forwarded with its raw body, but you can replay it with an edited payload. |
+| `MAX_BODY_BYTES` | `131072` (128 KB) | Larger bodies are stored truncated and flagged. The sender still gets the endpoint's configured response. A truncated event can't be replayed or auto-forwarded with its raw body, but you can replay it with an edited payload. |
 | `MAX_EVENTS_PER_ENDPOINT` | `200` | Each endpoint keeps only its newest N events. |
 | `EVENT_RETENTION_DAYS` | `7` | A daily cron (03:17 UTC) deletes older events and their replays. `0` keeps them forever. |
 | `STORAGE_LIMIT_MB` | `500` | Only sets the full mark of the dashboard's storage gauge. |
 
-The worst case is about 70 MB per endpoint (200 events × a 256 KB body stored as base64 plus a text preview). In practice webhooks are a few KB, so the database rarely gets close. The **storage gauge** at the bottom of the sidebar shows the database size against the limit, turning amber at 70% and red at 90%. It updates whenever the endpoint list reloads and never polls.
+The worst case is about 45 MB per endpoint (200 events × a 128 KB body stored as base64 plus a text preview). In practice webhooks are a few KB, so the database rarely gets close. The **storage gauge** at the bottom of the sidebar shows the database size against the limit, turning amber at 70% and red at 90%. It updates whenever the endpoint list reloads and never polls.
 
 - **Storage failures** never turn into a `500` for the sender: the endpoint's configured response is still returned, with `x-hookbox-stored: false` in place of `x-hookbox-event-id`. If the database fills up, events silently stop being stored, which is what the gauge is there to warn about.
 - **Cron triggers** are free (up to 5 per account on the free plan). Each deleted row counts as one D1 write.

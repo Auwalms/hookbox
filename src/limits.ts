@@ -10,7 +10,7 @@ import type { Env } from './env';
  * wrangler.jsonc `vars`.
  */
 export const DEFAULT_LIMITS = {
-  maxBodyBytes: 256 * 1024,
+  maxBodyBytes: 128 * 1024,
   maxEventsPerEndpoint: 200,
   /** Events older than this are deleted by the daily cron. 0 disables it. */
   retentionDays: 7,

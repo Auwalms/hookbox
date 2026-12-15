@@ -10,8 +10,9 @@
   "vars": {
     // Each endpoint keeps only its newest N events.
     "MAX_EVENTS_PER_ENDPOINT": "200",
-    // Bodies larger than this are stored truncated and flagged.
-    "MAX_BODY_BYTES": "262144",
+    // Bodies larger than this are stored truncated and flagged. 128 KB keeps median CPU
+    // under the free plan's 10 ms (`npm run cpu-check`: 256 KB measured 13 ms median).
+    "MAX_BODY_BYTES": "131072",
     // The daily cron deletes events older than this. "0" keeps them forever.
     "EVENT_RETENTION_DAYS": "7",
     // Only drives the dashboard's storage gauge (free-plan D1 limit).

@@ -43,9 +43,9 @@ describe('readLimits', () => {
     ).toEqual(expected);
   });
 
-  it('defaults to 256 KB bodies, 200 events, 7 days and a 500 MB limit', () => {
+  it('defaults to 128 KB bodies, 200 events, 7 days and a 500 MB limit', () => {
     expect(DEFAULT_LIMITS).toEqual({
-      maxBodyBytes: 262_144,
+      maxBodyBytes: 131_072,
       maxEventsPerEndpoint: 200,
       retentionDays: 7,
       storageLimitBytes: 500_000_000,

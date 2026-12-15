@@ -154,8 +154,18 @@ export function median(values: number[]): number | undefined {
   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
+/** "10× ok" or "8× ok, 1× exceededCpu, 1 not seen": stays narrow however many repeats are run. */
+export function summarizeOutcomes(outcomes: string[], notSeen: number): string {
+  const counts = new Map<string, number>();
+  for (const o of outcomes) counts.set(o, (counts.get(o) ?? 0) + 1);
+  const parts = [...counts].map(([o, n]) => `${n}× ${o}`);
+  if (notSeen > 0) parts.push(`${notSeen} not seen`);
+  return parts.join(', ') || '(not seen)';
+}
+
 /** The plain-language conclusion printed under the table. */
-export function verdict(rows: Row[], currentMaxBodyKb: number | null): string {
+export function verdict(rows: Row[], currentMaxBodyKb: number | null, repeats = 3): string {
+  const confident = repeats >= 10;
   const failing = rows.filter((r) => r.outcomes.some((o) => o !== 'ok') || r.status === null || r.status >= 500);
   const unseen = rows.filter((r) => r.outcomes.length === 0);
   if (failing.length > 0) {
@@ -177,13 +187,23 @@ export function verdict(rows: Row[], currentMaxBodyKb: number | null): string {
   if (over.length > 0) {
     const typicalOver = rows.filter((r) => r.medianCpuMs !== undefined && r.medianCpuMs > FREE_PLAN_CPU_MS);
     const sizes = over.map((r) => `${r.sizeKb} KB`).join(', ');
-    const advice =
-      typicalOver.length > 0
-        ? `Typical (median) CPU is over ${FREE_PLAN_CPU_MS} ms from ${Math.min(...typicalOver.map((r) => r.sizeKb))} KB up, ` +
-          'so those sizes are the ones most likely to be stopped under load. ' +
-          'Re-run with --repeats 10 to confirm before lowering MAX_BODY_BYTES.'
-        : 'The median stayed under the limit, so these look like occasional spikes (often a cold isolate). ' +
-          'Re-run with --repeats 10 to confirm.';
+    let advice: string;
+    if (typicalOver.length > 0) {
+      const firstOver = Math.min(...typicalOver.map((r) => r.sizeKb));
+      const below = rows.filter((r) => r.sizeKb < firstOver).map((r) => r.sizeKb);
+      const next = !confident
+        ? 'Re-run with --repeats 10 to confirm before lowering MAX_BODY_BYTES.'
+        : below.length
+          ? `Set MAX_BODY_BYTES to ${Math.max(...below) * 1024} (${Math.max(...below)} KB) in wrangler.jsonc.`
+          : 'Even the smallest payload is over: check the Worker logs before changing limits.';
+      advice =
+        `Typical (median) CPU is over ${FREE_PLAN_CPU_MS} ms from ${firstOver} KB up, ` +
+        `so those sizes are the ones most likely to be stopped under load. ${next}`;
+    } else {
+      advice =
+        'The median stayed under the limit, so these look like occasional spikes (often a cold isolate).' +
+        (confident ? ' No change needed.' : ' Re-run with --repeats 10 to confirm.');
+    }
     return (
       `⚠ No request was stopped${cap}, but some went over the free plan's nominal ${FREE_PLAN_CPU_MS} ms CPU ` +
       `(max over at: ${sizes}). ${advice}`
@@ -324,13 +344,13 @@ async function main(): Promise<void> {
     console.log('\n  Size     HTTP  Stored  Tail outcome(s)              Median CPU  Max CPU');
     for (const r of rows) {
       const missing = results.filter((x) => x.sizeKb === r.sizeKb).length - r.outcomes.length;
-      const outcomes = (r.outcomes.join(', ') || '(not seen)') + (r.outcomes.length && missing > 0 ? ` (+${missing} not seen)` : '');
+      const outcomes = summarizeOutcomes(r.outcomes, missing);
       console.log(
         `  ${`${r.sizeKb} KB`.padEnd(8)} ${String(r.status ?? 'ERR').padEnd(5)} ${(r.stored ? 'yes' : 'NO').padEnd(7)} ` +
           `${outcomes.padEnd(28)} ${ms(r.medianCpuMs).padEnd(11)} ${ms(r.maxCpuMs)}`
       );
     }
-    console.log(`\n${verdict(rows, maxBodyKb)}`);
+    console.log(`\n${verdict(rows, maxBodyKb, opts.repeats)}`);
     if (rows.every((r) => r.maxCpuMs === undefined) && rows.some((r) => r.outcomes.length)) {
       console.log(
         'Exact CPU ms not reported by tail; outcome "exceededCpu" is what matters. For per-request CPU, see\n' +

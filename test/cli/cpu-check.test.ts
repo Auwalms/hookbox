@@ -4,6 +4,7 @@ import {
   makePayload,
   median,
   parseOptions,
+  summarizeOutcomes,
   probeIdOf,
   tailInfoOf,
   verdict,
@@ -134,12 +135,33 @@ describe('verdict', () => {
     expect(v).toContain('median) CPU is over 10 ms from 256 KB up');
   });
 
+  it('names a MAX_BODY_BYTES once there were enough repeats', () => {
+    // The real --repeats 10 run: 128 KB median 8 ms, 256 KB median 13 ms.
+    const rows = [cpuRow(1, 2, 5), cpuRow(64, 7, 9), cpuRow(128, 8, 9), cpuRow(256, 13, 19), cpuRow(512, 12.5, 13)];
+    const v = verdict(rows, 256, 10);
+    expect(v).toContain('Set MAX_BODY_BYTES to 131072 (128 KB)');
+    expect(v).not.toContain('Re-run');
+  });
+
+  it('says no change is needed for spikes once there were enough repeats', () => {
+    expect(verdict([cpuRow(1, 3, 12), cpuRow(256, 9, 25)], 256, 10)).toMatch(/spikes.*No change needed\.$/);
+  });
+
   it('calls it occasional spikes when only the max went over', () => {
     expect(verdict([cpuRow(1, 3, 12), cpuRow(256, 9, 25)], 256)).toMatch(/^⚠ .*occasional spikes/);
   });
 
   it('still reports a failure before any CPU warning', () => {
     expect(verdict([cpuRow(1, 3, 12), { ...cpuRow(256, 40, 60), outcomes: ['exceededCpu'] }], 256)).toMatch(/^✗ /);
+  });
+});
+
+describe('summarizeOutcomes', () => {
+  it('counts outcomes so the column stays narrow', () => {
+    expect(summarizeOutcomes(Array(10).fill('ok'), 0)).toBe('10× ok');
+    expect(summarizeOutcomes(['ok', 'exceededCpu', 'ok'], 1)).toBe('2× ok, 1× exceededCpu, 1 not seen');
+    expect(summarizeOutcomes([], 3)).toBe('3 not seen');
+    expect(summarizeOutcomes([], 0)).toBe('(not seen)');
   });
 });
 
