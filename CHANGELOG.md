@@ -6,6 +6,15 @@ When you update a self-hosted instance, read every entry since your version. Mig
 
 ## Unreleased
 
+### Breaking
+
+- **A deployed Hookbox now refuses to run with a weak `ADMIN_TOKEN`**: shorter than 24 characters, or a placeholder such as `dev-secret-change-me`. It answers `503` with instructions, the same as when no token is set. Before updating, check your token's length. If it's short, set a new one with `openssl rand -base64 32` and `npx wrangler secret put ADMIN_TOKEN`. Local development (`localhost`) still accepts any token.
+
+### Features
+
+- **Deploy to Cloudflare button:** set up your own Hookbox in one click. Cloudflare copies the repo into your account, creates the database, asks for your admin token and deploys. Pushes to your copy redeploy automatically.
+- Migrations now run by binding name, so a database with any name works.
+
 ## [0.3.0] - 2026-12-15
 
 No migrations. Update with the README's **Updating** steps.

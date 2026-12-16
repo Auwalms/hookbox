@@ -27,7 +27,7 @@ It runs on **your** Cloudflare account, fits the **free plan**, and only you can
 
 ## Quick start
 
-You need your own Hookbox first. [Set one up](#set-up-your-own-hookbox) in about 10 minutes; it's free. Then:
+You need your own Hookbox first. [Deploy one](#one-click) with one click, free. Then:
 
 1. **Open your dashboard** at `https://hookbox.<you>.workers.dev` and sign in with your admin token.
 2. **Create an endpoint**, for example "Stripe test". Leave the slug blank to get a random, private one.
@@ -76,7 +76,21 @@ If several relays are running for one endpoint, only the newest forwards live we
 
 ## Set up your own Hookbox
 
-You need a Cloudflare account (free is fine), Node.js 22.19+ and Git. This creates a Worker named `hookbox`, a D1 database named `hookbox-db` and a Durable Object, all in your account.
+You need a free Cloudflare account. Hookbox creates a Worker, a D1 database and a Durable Object in **your** account; nothing is shared with anyone.
+
+### One click
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Auwalms/hookbox)
+
+1. Click the button and sign in to Cloudflare and GitHub (or GitLab). Cloudflare copies this repo into your account, creates the database and deploys.
+2. When it asks for **`ADMIN_TOKEN`**, enter a strong password: 24+ random characters, e.g. from `openssl rand -base64 32`. Save it in your password manager. Hookbox refuses to run with a short or placeholder token.
+3. Open the URL it gives you (`https://hookbox.<you>.workers.dev`), sign in with that token, and follow the [Quick start](#quick-start).
+
+Every push to your copy redeploys it automatically.
+
+### From the terminal
+
+You need Node.js 22.19+ and Git.
 
 ```bash
 git clone https://github.com/Auwalms/hookbox.git && cd hookbox
@@ -100,13 +114,27 @@ Check it: `curl -s -o /dev/null -w "%{http_code}\n" https://hookbox.<you>.worker
 
 ### Updating
 
+Your data, token and URL carry over. [CHANGELOG.md](CHANGELOG.md) says what changed in each version; read every entry since yours.
+
+**If you used the button,** your copy doesn't follow this repo by itself. Pull new releases into it, and the push redeploys:
+
+```bash
+git remote add upstream https://github.com/Auwalms/hookbox.git   # once, in a clone of your copy
+git pull upstream main     # or a release: git pull upstream v0.3.0
+git push                   # Cloudflare redeploys and applies new migrations
+```
+
+If `wrangler.jsonc` conflicts, keep your copy's `database_id` line.
+
+**If you deployed from the terminal:**
+
 ```bash
 git pull && npm ci
 npm run deploy             # applies any new migrations, then deploys
 git restore wrangler.jsonc
 ```
 
-Your data, token and URL carry over. To stay on a release, `git checkout v0.3.0` (for example) instead of pulling. [CHANGELOG.md](CHANGELOG.md) says what changed; read every entry since your version.
+To stay on a release, `git checkout v0.3.0` (for example) instead of pulling.
 
 ### Removing it
 

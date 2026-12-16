@@ -45,7 +45,7 @@ export default defineConfig({
             wrangler: { configPath: './wrangler.jsonc' },
             miniflare: {
               bindings: {
-                ADMIN_TOKEN: 'test-token',
+                ADMIN_TOKEN: 'test-token-0123456789-abcdefghij',
                 // Small cap so truncation is cheap to exercise.
                 MAX_BODY_BYTES: '1024',
                 TEST_MIGRATIONS: await readD1Migrations('./migrations'),

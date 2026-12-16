@@ -48,21 +48,47 @@ function timingSafeEqual(a: string, b: string): boolean {
 
 const LOCAL_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]']);
 
+/** Shorter tokens are refused on a public host. `openssl rand -base64 32` gives 44 characters. */
+export const MIN_TOKEN_LENGTH = 24;
+
 /**
- * 'token'         ADMIN_TOKEN is set; requests must present it.
+ * Example and placeholder values that appear in this repo or its docs. A
+ * deploy flow (such as the Deploy to Cloudflare button) could pre-fill one,
+ * and anyone could then sign in, so they're refused like a missing token.
+ */
+const PLACEHOLDER_TOKENS = new Set(['dev-secret-change-me', 'change-me', 'changeme', 'your-admin-token', 'your_admin_token']);
+
+/** Why ADMIN_TOKEN can't protect a public instance, or null if it can. */
+export function weakTokenReason(token: string | undefined): string | null {
+  const t = token?.trim() ?? '';
+  if (!t) return 'ADMIN_TOKEN is not set.';
+  if (PLACEHOLDER_TOKENS.has(t.toLowerCase())) return 'ADMIN_TOKEN is still a placeholder value from the docs.';
+  if (t.length < MIN_TOKEN_LENGTH) return `ADMIN_TOKEN is shorter than ${MIN_TOKEN_LENGTH} characters.`;
+  return null;
+}
+
+/**
+ * 'token'         ADMIN_TOKEN is usable; requests must present it.
  * 'open-local'    No token, but the request is to localhost (wrangler dev): allow.
- * 'misconfigured' No token on a public host: refuse everything (fail closed).
+ * 'misconfigured' On a public host with no token, a placeholder or a short
+ *                 one: refuse everything (fail closed).
+ * On localhost any non-empty token is accepted, so local dev can use a short one.
  */
 type AuthMode = 'token' | 'open-local' | 'misconfigured';
 
 function getAuthMode(req: Request, env: Env): AuthMode {
-  if (env.ADMIN_TOKEN?.trim()) return 'token';
-  return LOCAL_HOSTNAMES.has(new URL(req.url).hostname) ? 'open-local' : 'misconfigured';
+  const local = LOCAL_HOSTNAMES.has(new URL(req.url).hostname);
+  if (env.ADMIN_TOKEN?.trim() && (local || weakTokenReason(env.ADMIN_TOKEN) === null)) return 'token';
+  return local ? 'open-local' : 'misconfigured';
 }
 
-const MISCONFIGURED_ERROR =
-  'ADMIN_TOKEN is not set. Hookbox refuses dashboard and API access on a public host without it. ' +
-  'Run: npx wrangler secret put ADMIN_TOKEN';
+function misconfiguredError(env: Env): string {
+  return (
+    `${weakTokenReason(env.ADMIN_TOKEN)} Hookbox refuses dashboard and API access on a public host until it has ` +
+    `a strong token (${MIN_TOKEN_LENGTH}+ random characters). Generate one with: openssl rand -base64 32, ` +
+    'then set it with: npx wrangler secret put ADMIN_TOKEN (or in the Worker\'s Settings → Variables and Secrets).'
+  );
+}
 
 // ---------- Sessions ----------
 // The dashboard cookie holds `<expiry>.<HMAC-SHA256(ADMIN_TOKEN, expiry)>`, never
@@ -254,7 +280,7 @@ app.get('/api/auth/status', async (c) => {
       authRequired: true,
       authenticated: false,
       misconfigured: true,
-      error: MISCONFIGURED_ERROR,
+      error: misconfiguredError(c.env),
     });
   }
   const authenticated = await isAuthorized(c.req.raw, c.env, getCookie(c, COOKIE_NAME));
@@ -264,7 +290,7 @@ app.get('/api/auth/status', async (c) => {
 app.post('/api/auth/login', async (c) => {
   const mode = getAuthMode(c.req.raw, c.env);
   if (mode === 'misconfigured') {
-    return c.json({ error: MISCONFIGURED_ERROR }, 503);
+    return c.json({ error: misconfiguredError(c.env) }, 503);
   }
   if (mode === 'open-local') {
     return c.json({ ok: true, authRequired: false });
@@ -298,7 +324,7 @@ app.use('/api/*', async (c, next) => {
     return next();
   }
   if (getAuthMode(c.req.raw, c.env) === 'misconfigured') {
-    return c.json({ error: MISCONFIGURED_ERROR }, 503);
+    return c.json({ error: misconfiguredError(c.env) }, 503);
   }
   if (!(await isAuthorized(c.req.raw, c.env, getCookie(c, COOKIE_NAME)))) {
     return c.json({ error: 'Unauthorized' }, 401);
@@ -308,7 +334,7 @@ app.use('/api/*', async (c, next) => {
 
 app.use('/ws/*', async (c, next) => {
   if (getAuthMode(c.req.raw, c.env) === 'misconfigured') {
-    return c.json({ error: MISCONFIGURED_ERROR }, 503);
+    return c.json({ error: misconfiguredError(c.env) }, 503);
   }
   if (!(await isAuthorized(c.req.raw, c.env, getCookie(c, COOKIE_NAME)))) {
     return c.json({ error: 'Unauthorized' }, 401);

@@ -18,8 +18,17 @@ function wranglerConfig(): any {
   return JSON.parse(json);
 }
 
+// Checks that keep the shared, upstream repo deployable by anyone. A
+// self-hoster's own copy is expected to differ: the Deploy to Cloudflare
+// button writes their database ID into it, so their CI skips these. Locally
+// and in this repo's own CI (including pull requests from forks, which run in
+// this repo), they always run.
+const UPSTREAM_REPO = 'Auwalms/hookbox';
+const isUpstreamRepo = (repo: string | undefined) => !repo || repo === UPSTREAM_REPO;
+const isUpstream = () => isUpstreamRepo(process.env.GITHUB_REPOSITORY);
+
 describe('self-hosting', () => {
-  it('wrangler.jsonc has no account-specific database_id', () => {
+  it.runIf(isUpstream())('wrangler.jsonc has no account-specific database_id', () => {
     // Wrangler finds the database by name in each deployer's own account.
     // A committed ID (e.g. written back by `wrangler deploy`) would make
     // every other clone's deploy fail.
@@ -30,7 +39,13 @@ describe('self-hosting', () => {
     }
   });
 
-  it('wrangler.jsonc has no account_id or custom routes', () => {
+  it('only the upstream repo enforces the shared-config checks', () => {
+    expect(isUpstreamRepo(undefined)).toBe(true); // local runs
+    expect(isUpstreamRepo('Auwalms/hookbox')).toBe(true);
+    expect(isUpstreamRepo('someone/hookbox')).toBe(false); // a Deploy-button copy
+  });
+
+  it.runIf(isUpstream())('wrangler.jsonc has no account_id or custom routes', () => {
     const config = wranglerConfig();
     expect(config).not.toHaveProperty('account_id');
     expect(config).not.toHaveProperty('routes');
@@ -42,8 +57,30 @@ describe('self-hosting', () => {
     expect(ignored).toContain('.dev.vars');
   });
 
-  it('the example vars file holds only a placeholder token', () => {
-    expect(read('.dev.vars.example')).toMatch(/^ADMIN_TOKEN=dev-secret-change-me$/m);
+  it('the example vars file has an empty token, so no deploy flow can pre-fill a known one', () => {
+    // The Deploy to Cloudflare button reads secrets from this file.
+    expect(read('.dev.vars.example')).toMatch(/^ADMIN_TOKEN=$/m);
+  });
+
+  it('package.json describes every secret and binding for the Deploy to Cloudflare setup page', () => {
+    const bindings = JSON.parse(read('package.json')).cloudflare?.bindings ?? {};
+    const config = wranglerConfig();
+    const names = [
+      'ADMIN_TOKEN',
+      ...config.d1_databases.map((d: { binding: string }) => d.binding),
+      ...Object.keys(config.vars ?? {}),
+    ];
+    for (const name of names) {
+      expect(bindings[name]?.description, `add cloudflare.bindings.${name}.description to package.json`).toBeTruthy();
+    }
+    expect(bindings.ADMIN_TOKEN.description).toContain('openssl rand -base64 32');
+  });
+
+  it('migrations run by binding name, so a database renamed during setup still works', () => {
+    const scripts = JSON.parse(read('package.json')).scripts;
+    const binding = wranglerConfig().d1_databases[0].binding;
+    expect(scripts['db:migrate:remote']).toBe(`wrangler d1 migrations apply ${binding} --remote`);
+    expect(scripts.deploy).toMatch(/^npm run db:migrate:remote && wrangler deploy$/);
   });
 });
 

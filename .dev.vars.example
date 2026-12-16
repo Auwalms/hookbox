@@ -1,3 +1,8 @@
-# Copy to .dev.vars for local development.
-# In production, set this with: npx wrangler secret put ADMIN_TOKEN
-ADMIN_TOKEN=dev-secret-change-me
+# Secrets. For local development, copy this file to .dev.vars.
+# The Deploy to Cloudflare button also reads it and asks for each value.
+#
+# ADMIN_TOKEN is the password for your dashboard and the CLI. Use 24 or more
+# random characters, e.g. from: openssl rand -base64 32
+# A deployed Hookbox refuses to run with an empty, short or placeholder token.
+# Locally, an empty value means localhost needs no sign-in.
+ADMIN_TOKEN=

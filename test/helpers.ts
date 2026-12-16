@@ -4,7 +4,7 @@ import worker from '../src/index';
 import type { Env } from '../src/env';
 
 export const BASE = 'https://hookbox.test';
-export const TOKEN = 'test-token';
+export const TOKEN = 'test-token-0123456789-abcdefghij';
 export const AUTH = { Authorization: `Bearer ${TOKEN}` };
 
 /** Call the Worker in-process, as Cloudflare would, and wait for waitUntil work. */
