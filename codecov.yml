@@ -1,0 +1,20 @@
+# Codecov settings: https://docs.codecov.com/docs/codecov-yaml
+# The hard 80% minimums live in vitest.config.ts and fail CI on their own.
+# These add Codecov's checks on pull requests.
+coverage:
+  precision: 1
+  round: down
+  status:
+    project:
+      default:
+        # The whole codebase stays at 80% or more.
+        target: 80%
+    patch:
+      default:
+        # New and changed lines in a pull request need 80% too.
+        target: 80%
+
+comment:
+  # One comment per pull request, updated on each push, only when coverage changes.
+  layout: 'condensed_header, diff, files'
+  require_changes: true

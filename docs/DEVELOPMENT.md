@@ -56,6 +56,29 @@ npm test            # all tests; no Cloudflare account needed
 
 Run one side with `npx vitest run --project worker` or `--project cli`.
 
+## Coverage
+
+```bash
+npm run test:coverage   # report in the terminal, full HTML report in coverage/index.html
+```
+
+It's measured with Istanbul, because workerd doesn't support V8 coverage, and both projects combine into one report. At the time of writing it's **97% of lines and 85% of branches**.
+
+- **Minimum: 80%** of lines, statements, branches and functions. CI measures coverage on Node 24 and fails below that (`thresholds` in `vitest.config.ts`). Don't lower the minimum to land a change; add tests instead.
+- **Codecov** receives each Node 24 run's report and draws the README badge. On pull requests it adds two checks (`codecov.yml`): the whole codebase must stay at 80% or more, and so must the new and changed lines. It also leaves a comment when coverage changes. The upload uses GitHub's OIDC, so no Codecov token is stored. If Codecov is down, CI still passes on the 80% minimums. Pull requests from forks can't upload, but still get those minimums.
+- Each CI run's page on GitHub also shows the totals and a per-file table.
+
+**Some code isn't measured.** It's excluded rather than counted as untested, and here's how each part is tested instead:
+
+| Not measured | Why | Tested by |
+| --- | --- | --- |
+| `cli/commands.ts`, `cli/relay.ts`, `cli/hookbox.ts` | They run as child processes, which Istanbul can't see into. | `relay-process.test.ts` and `package.test.ts` run them as real processes. Their logic is in `cli/lib.ts`, which is measured (99%). |
+| Browser code in `src/signatures.ts` and `src/export.ts` | It's a string inlined into the page, so it counts as one statement. | `signatures.test.ts` and `export.test.ts` run that exact string. |
+| The rest of the dashboard script in `src/ui.ts` | Same: it's a string. | Not automated. Check dashboard changes by hand in a browser. |
+| `main()` of `scripts/cpu-check.ts`, and script entry blocks | They need a deployed Worker or a terminal. | Marked `istanbul ignore` with a reason. Their helpers are tested. |
+
+The biggest remaining gaps are rare error paths in `src/hub.ts` (the 25-second relay timeout and a failed socket send) and some branches in `src/replay.ts`.
+
 `tsconfig.json` covers the Worker with Workers types, and `tsconfig.cli.json` covers the CLI and scripts with Node types.
 
 ## Checking the free-plan CPU limit
@@ -70,9 +93,8 @@ HOOKBOX_TOKEN=<token> npm run cpu-check -- --url https://hookbox.<you>.workers.d
 The script creates a temporary endpoint and starts `wrangler tail`. It sends payloads from 1 KB to 512 KB, prints each size's median and max CPU time, and deletes the endpoint. With `--repeats 10` it uses about 55 requests. It recommends a `MAX_BODY_BYTES` if a size fails or its median goes over 10 ms. Options: `--sizes 1,32,64`, `--repeats <n>`, `--worker <name>`, and `--no-tail` to only check that each request was answered.
 
 ## CI and dependencies
-
-- **CI** (`.github/workflows/ci.yml`) runs the typecheck, the tests and a `wrangler deploy --dry-run` build on Node 22 and 24, for every push to `main` and every pull request.
 - **Pages** (`.github/workflows/pages.yml`) publishes `site/` to https://auwalms.github.io/hookbox/ when a push to `main` changes it. To preview, open `site/index.html` in a browser. Keep it in step with the README when features change.
+- **CI** (`.github/workflows/ci.yml`) runs the typecheck, the tests and a `wrangler deploy --dry-run` build on Node 22 and 24, for every push to `main` and every pull request. On Node 24 the tests also measure coverage (see [Coverage](#coverage)).
 - **Dependabot** opens grouped update PRs every Monday, and a PR that passes CI is safe to merge. `@types/node` major updates are skipped, because the types must match the oldest supported Node (22).
 - **`compatibility_date`** isn't updated by Dependabot. When the repo test reports it as stale, set it to a recent date in `wrangler.jsonc` and run the tests.
 

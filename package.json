@@ -17,7 +17,8 @@
     "cpu-check": "tsx scripts/cpu-check.ts",
     "demo:webhooks": "tsx scripts/demo-webhooks.ts",
     "test": "vitest run",
-    "build:cli": "tsx scripts/build-cli.ts"
+    "build:cli": "tsx scripts/build-cli.ts",
+    "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
     "hono": "^5.0.3"
@@ -26,6 +27,7 @@
     "@cloudflare/vitest-plugin": "^1.11.3",
     "@cloudflare/workers-types": "^5.20261214.1",
     "@types/node": "^22.13.0",
+    "@vitest/coverage-istanbul": "^5.1.2",
     "esbuild": "^0.28.2",
     "tsx": "^4.19.3",
     "typescript": "^7.0.2",

@@ -58,6 +58,7 @@ export async function buildCli(outDir = path.join(ROOT, 'dist-cli')): Promise<st
   return outDir;
 }
 
+/* istanbul ignore if -- runs only when the file is executed as a script */
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const out = await buildCli(process.argv[2] ? path.resolve(process.argv[2]) : undefined);
   console.log(`Built ${PACKAGE_NAME} into ${path.relative(process.cwd(), out) || '.'}`);

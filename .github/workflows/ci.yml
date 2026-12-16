@@ -19,6 +19,9 @@ jobs:
     name: Typecheck, test & build (Node ${{ matrix.node }})
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write # Codecov upload over OIDC, so no Codecov token is stored here
     strategy:
       fail-fast: false
       matrix:
@@ -42,9 +45,32 @@ jobs:
         run: npm run typecheck
 
       # Runs inside workerd with local D1 and Durable Objects: no Cloudflare
-      # account or secrets needed.
+      # account or secrets needed. Node 24 also measures coverage, and fails
+      # if it drops below the minimums in vitest.config.ts.
       - name: Test
+        if: matrix.node != 24
         run: npm test
+
+      - name: Test with coverage
+        if: matrix.node == 24
+        run: npm run test:coverage
+
+      - name: Coverage summary
+        if: matrix.node == 24 && !cancelled() && hashFiles('coverage/coverage-summary.json') != ''
+        run: npx tsx scripts/coverage-summary.ts >> "$GITHUB_STEP_SUMMARY"
+
+      # Feeds the README badge and Codecov's pull request checks (codecov.yml).
+      # A Codecov outage doesn't fail CI: the 80% minimums above still apply.
+      # Pull requests from forks can't get an OIDC token, so their upload is
+      # skipped with a warning.
+      - name: Upload coverage to Codecov
+        if: matrix.node == 24 && !cancelled() && hashFiles('coverage/lcov.info') != ''
+        uses: codecov/codecov-action@v7
+        with:
+          use_oidc: true
+          files: coverage/lcov.info
+          disable_search: true
+          fail_ci_if_error: false
 
       # Bundles the Worker exactly as `wrangler deploy` would, without
       # uploading. Catches build and config errors before you deploy.
