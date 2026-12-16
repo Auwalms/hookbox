@@ -20,6 +20,8 @@ curl -X POST http://127.0.0.1:8787/h/stripe-test \
   -H "Content-Type: application/json" -d '{"event":"invoice.paid","amount":4200}'
 ```
 
+To fill a local Hookbox with realistic, signed dummy traffic (for demos, screenshots or the Signature tab), create endpoints and run `npm run demo:webhooks -- --github <slug> --slack <slug> --discord <slug> --stripe <slug>`. It sends 10 of each by default (`--count`) to `http://127.0.0.1:8787` (`--url`) and prints the dummy signing secrets.
+
 Run the CLI from source with `npm run relay -- --url http://127.0.0.1:8787 --slug stripe-test` or `npm run relay -- replay <event-id> …`. Keep the `--`: without it, npm keeps the flags for itself.
 
 ## Project layout
@@ -37,6 +39,7 @@ Run the CLI from source with `npm run relay -- --url http://127.0.0.1:8787 --slu
 | `cli/commands.ts` | The `relay` and `replay` commands: process, WebSocket and `cloudflared` wiring. |
 | `cli/relay.ts`, `cli/hookbox.ts` | Entry points: `npm run relay` in a clone, and the `hookbox-cli` npm package. |
 | `scripts/` | `build-cli.ts` (bundles the npm package), `cpu-check.ts`, `release-notes.ts`. |
+| `site/` | The project's landing page on GitHub Pages: plain HTML, no build step. `site/icon.svg` must match the favicon (a repo test checks). |
 
 **Ground rules:** everything must fit Cloudflare's free plan, so think about requests, CPU, D1 writes and Durable Object wake-ups with every change. Replays must keep a webhook's exact bytes. Nothing may weaken auth: a deployed Worker without `ADMIN_TOKEN` refuses requests.
 
@@ -69,6 +72,7 @@ The script creates a temporary endpoint and starts `wrangler tail`. It sends pay
 ## CI and dependencies
 
 - **CI** (`.github/workflows/ci.yml`) runs the typecheck, the tests and a `wrangler deploy --dry-run` build on Node 22 and 24, for every push to `main` and every pull request.
+- **Pages** (`.github/workflows/pages.yml`) publishes `site/` to https://auwalms.github.io/hookbox/ when a push to `main` changes it. To preview, open `site/index.html` in a browser. Keep it in step with the README when features change.
 - **Dependabot** opens grouped update PRs every Monday, and a PR that passes CI is safe to merge. `@types/node` major updates are skipped, because the types must match the oldest supported Node (22).
 - **`compatibility_date`** isn't updated by Dependabot. When the repo test reports it as stale, set it to a recent date in `wrangler.jsonc` and run the tests.
 

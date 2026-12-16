@@ -4,11 +4,9 @@
 
 Your own webhook inbox. Point any service's webhooks at Hookbox, watch them arrive live, check their signatures, and send them to the app on your laptop, again and again, without asking the provider to resend.
 
-It runs on **your** Cloudflare account, fits the **free plan**, and only you can see it.
+It runs on **your** Cloudflare account, fits the **free plan**, and only you can see it. Overview: **[auwalms.github.io/hookbox](https://auwalms.github.io/hookbox/)**.
 
-<!--
-     ![The Hookbox dashboard](docs/screenshot.png)
--->
+![The Hookbox dashboard: endpoints, a live list of received webhooks, and the selected event's body](site/screenshot.png)
 
 
 ## What it does

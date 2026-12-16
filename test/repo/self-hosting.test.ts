@@ -76,6 +76,11 @@ describe('icon', () => {
     const svg = decodeURIComponent(FAVICON_DATA_URI.slice('data:image/svg+xml,'.length));
     expect(read('docs/icon.svg').trim(), 'regenerate docs/icon.svg from FAVICON_SVG in src/ui.ts').toBe(svg);
   });
+
+  it("site/icon.svg (the GitHub Pages site's icon) is the dashboard's favicon", () => {
+    const svg = decodeURIComponent(FAVICON_DATA_URI.slice('data:image/svg+xml,'.length));
+    expect(read('site/icon.svg').trim(), 'copy docs/icon.svg to site/icon.svg').toBe(svg);
+  });
 });
 
 describe('release metadata', () => {

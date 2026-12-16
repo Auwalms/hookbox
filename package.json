@@ -15,6 +15,7 @@
     "db:migrate:remote": "wrangler d1 migrations apply hookbox-db --remote",
     "relay": "tsx cli/relay.ts",
     "cpu-check": "tsx scripts/cpu-check.ts",
+    "demo:webhooks": "tsx scripts/demo-webhooks.ts",
     "test": "vitest run",
     "build:cli": "tsx scripts/build-cli.ts"
   },
