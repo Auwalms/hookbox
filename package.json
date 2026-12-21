@@ -30,7 +30,7 @@
     "@vitest/coverage-istanbul": "^5.1.2",
     "esbuild": "^0.28.2",
     "tsx": "^4.19.3",
-    "typescript": "^7.0.2",
+    "typescript": "^7.1.2",
     "vitest": "^5.1.2",
     "wrangler": "^4.173.1"
   }
